@@ -162,7 +162,7 @@ async function revoke(token: string, clientId: string): Promise<void> {
  * когда канал подключён, а упала запись в базу.
  */
 async function markRequested(broadcasterId: string): Promise<'ok' | 'nochannel' | 'error'> {
-    const supabaseUrl = env('SUPABASE_URL');
+    const supabaseUrl = env('SUPABASE_PUBLIC_URL');
     const serviceKey = env('SUPABASE_SERVICE_ROLE_KEY');
     if (!supabaseUrl || !serviceKey) return 'error';
 
@@ -220,7 +220,7 @@ async function handle(request: Request): Promise<Response> {
     if (!code || !state) {
         if (rateLimited(clientIp(request))) return back('ratelimited');
 
-        const redirectUri = `${env('SUPABASE_URL')}/functions/v1/twitch-badge`;
+        const redirectUri = `${env('SUPABASE_PUBLIC_URL')}/functions/v1/twitch-badge`;
         const authorize = new URL(AUTHORIZE_URL);
         authorize.searchParams.set('client_id', clientId);
         authorize.searchParams.set('redirect_uri', redirectUri);
@@ -233,7 +233,7 @@ async function handle(request: Request): Promise<Response> {
 
     if (!(await verifyState(state, stateSecret))) return back('state');
 
-    const redirectUri = `${env('SUPABASE_URL')}/functions/v1/twitch-badge`;
+    const redirectUri = `${env('SUPABASE_PUBLIC_URL')}/functions/v1/twitch-badge`;
     const tokenResponse = await fetch(TOKEN_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

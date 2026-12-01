@@ -88,7 +88,10 @@ insert into public.migration_order (idx, filename) values
     (68, '66_decrease_durability_amount.sql'),
     (69, '67_cast_pipeline.sql'),
     (70, '68_sell_all_loot_counters.sql'),
-    (71, '69_sell_all_loot_instance_unique.sql')
+    (71, '69_sell_all_loot_instance_unique.sql'),
+    (72, '70_query_bundles.sql'),
+    (73, '71_sell_items_batch.sql'),
+    (74, '72_command_bundles.sql')
 on conflict (idx) do update set filename = excluded.filename;
 
 -- Шаги, которых больше нет: их содержимое перенесено в более поздние файлы

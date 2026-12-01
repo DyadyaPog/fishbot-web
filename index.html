@@ -6,7 +6,7 @@
     <!-- Строгая CSP: скрипты только свои и с CDN Supabase, без inline.
          Сессия Supabase лежит в localStorage, поэтому XSS должен быть закрыт.
          Если появится свой домен Supabase — добавьте его в connect-src. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; base-uri 'self'; form-action 'self'; object-src 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self' https://early-river-7421.a.tuna.free wss://early-river-7421.a.tuna.free; base-uri 'self'; form-action 'self'; object-src 'none'">
     <title>FishBot — Кабинет игрока</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

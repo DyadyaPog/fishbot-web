@@ -38,10 +38,10 @@
 | 35 | `35_add_item_to_inventory.sql` | атомарная вставка или увеличение стака предмета |
 | 36 | `36_update_balance_increment_stats.sql` | атомарный баланс и статистика |
 | 38 | `38_extra_indexes.sql` | дополнительные индексы под горячие запросы |
-| 46 | `46_bot_access_and_hardening.sql` | объединённый шаг 46–50: стример подключает бота, админ-панель управляет каналом и баном, значок `channel:bot`, Twitch ID из `auth.identities`; кабинет читает из `channels` только публичные колонки |
+| 46 | `46_bot_access_and_hardening.sql` | доступ бота: стример подключает бота, админ-панель управляет каналом и баном, значок `channel:bot`, Twitch ID из `auth.identities`; кабинет читает из `channels` только публичные колонки |
 | 47 | `47_bot_badge_rpc_hardening.sql` | закрывает `request_bot_badge_access` для `authenticated`: bot_badge-поля пишет только `service_role` (Edge Function twitch-badge); кабинет теряет write-права на `channels` |
 | 48 | `48_bot_joined_at_cleanup.sql` | бан канала очищает `bot_joined_at`: после разблокировки кабинет не показывает старое время входа |
-| 49 | `49_bot_heartbeat.sql` | `bot_heartbeat` + RPC `bot_heartbeat()`: бот раз в две минуты отмечает, что запущен, кабинет показывает, на связи ли он |
+| 49 | `49_bot_heartbeat.sql` | `bot_heartbeat` + RPC `bot_heartbeat()`: бот раз в минуту отмечает, что запущен, кабинет показывает, на связи ли он |
 | 50 | `50_player_feedback.sql` | отзывы игроков: таблица `player_feedback`, RPC `submit_player_feedback` с проверкой автора, канала, длины и лимитов |
 | 52 | `52_fix_search_path.sql` | закрепление `search_path` для функций артефактов |
 | 53 | `53_bot_channel_default_blocked.sql` | новая заявка на бота по умолчанию заблокирована (включая существующие строки канала) |
@@ -51,12 +51,16 @@
 | 59 | `59_processed_message_actions_cleanup.sql` | очистка ключей идемпотентности старше 30 дней (`cleanup_processed_message_actions`) |
 | 60 | `60_player_catch_history.sql` | история уловов (счётчики и доход), `record_catch`, `my_caught_fish_ids`, `get_dashboard_stats`, чистка `catches` старше 30 дней |
 | 62 | `62_events_retention.sql` | очистка журнала `events` старше 30 дней (`cleanup_events`) |
+| 63 | `63_player_buffs.sql` | временные баффы расходников: таблица `player_buffs`, RPC `use_buff_consumable` (одна активная группа), `cleanup_player_buffs` |
 | 64 | `64_leviathan.sql` | событие канала «Левиафан»: `leviathan_hunts`, `leviathan_damage`, `leviathan_line_damage` |
 | 65 | `65_sell_all_loot.sql` | массовая продажа: `sell_all_loot` продаёт всю обычную рыбу и сокровища одной транзакцией (кроме уникальных и тайных) |
 | 66 | `66_decrease_durability_amount.sql` | `decrease_durability` получает `p_amount`: износ снаряжения порциями (удар Левиафана снимает несколько единиц прочности) |
 | 67 | `67_cast_pipeline.sql` | конвейер заброса: `ensure_player`, `cast_bundle`, `resolve_cast` — одно чтение и одна запись на заброс; перечисленные выше RPC не меняются |
 | 68 | `68_sell_all_loot_counters.sql` | `sell_all_loot` считает `skipped` в порядке `sell.command.js`: сначала уникальные, тайные — из остатка |
 | 69 | `69_sell_all_loot_instance_unique.sql` | `sell_all_loot` признаёт уникальность и по `meta.unique` экземпляра: уникальная рыба не продаётся, даже если справочник `items` отстал |
+| 70 | `70_query_bundles.sql` | парные чтения команд: `leviathan_state_json`, `fish_prepare`, `abyss_status` — `!fish`, `!бездна`, `!вниз` и `!всплыть` обходятся одним запросом вместо четырёх–семи (настройки канала приходят внутри состояния Левиафана, дважды не передаются) |
+| 71 | `71_sell_items_batch.sql` | `sell_items_batch`: `!sell [название]` продаёт все подходящие строки одной транзакцией вместо вызова `sell_item` на каждую |
+| 72 | `72_command_bundles.sql` | `cleanse_artifact_bundle` (ответ очистки сразу содержит обновлённую строку сумки), `admin_adjust_balance` (порог 0 в одной транзакции), `repair_items` (ремонт списка одной транзакцией) и `inventory_view` (сумка с ценами, игрок и баффы одним ответом) — `!очистить`, `!обезжирить`, `!repair` и `!инвентарь` без лишних запросов |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -107,24 +111,30 @@
 59_processed_message_actions_cleanup.sql
 60_player_catch_history.sql
 62_events_retention.sql
+63_player_buffs.sql
 64_leviathan.sql
 65_sell_all_loot.sql
 66_decrease_durability_amount.sql
 67_cast_pipeline.sql
 68_sell_all_loot_counters.sql
 69_sell_all_loot_instance_unique.sql
+70_query_bundles.sql
+71_sell_items_batch.sql
+72_command_bundles.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен
 только при полном пересоздании, второй — только для базы с уже выполненными шагами.
 
-Шаг 46 объединяет бывшие отдельные шаги 46–50 (подключение бота, админ-блокировка,
-значок, `claim_profile` через `auth.identities` и колоночные гранты `channels`).
-Файлов с прежними именами 46–50 больше нет. Нумерация после 46 относится уже к
-новым шагам: 47 закрывает RPC значка, 48 очищает `bot_joined_at` при бане.
-Перед первым запуском перезапустите `00_schema_migrations.sql`: он зарегистрирует
-новые имена и уберёт из `migration_order` старые неприменённые записи, чтобы их
-нельзя было запустить по ошибке.
+Шаг 46 — доступ бота: подключение канала стримером, админ-блокировка, значок,
+`claim_profile` через `auth.identities` и колоночные гранты `channels`. После него
+идут отдельные шаги 47–50: 47 закрывает `request_bot_badge_access` для
+`authenticated`, 48 очищает `bot_joined_at` при бане, 49 добавляет `bot_heartbeat`
+и RPC `bot_heartbeat()`, 50 — таблицу `player_feedback` и RPC
+`submit_player_feedback`. Применяйте их по порядку, как в чеклисте выше.
+Перед первым запуском перезапустите `00_schema_migrations.sql`: он регистрирует
+применённые файлы и убирает из `migration_order` старые неприменённые записи,
+чтобы их нельзя было запустить по ошибке.
 
 Набор сокращён для чистой базы: 21 файл удалён, потому что его содержимое целиком
 переписано более поздними шагами. Слияния: 11→60, 12/22/30/54→32, 17→23, 19/26→28,
@@ -141,10 +151,10 @@
 `my_caught_fish_ids`. Отметки об их запуске остаются в `schema_migrations`.
 
 Это не шаг `64_leviathan.sql`: у него другой файл, другой `idx` и он живой.
-Номера `65…71` в `migration_order` заняты шагами `63_player_buffs`, `64_leviathan`,
+Номера `65…73` в `migration_order` заняты шагами `63_player_buffs`, `64_leviathan`,
 `65_sell_all_loot`, `66_decrease_durability_amount`, `67_cast_pipeline`,
-`68_sell_all_loot_counters` и `69_sell_all_loot_instance_unique`;
-следующий новый шаг берёт `idx` 72.
+`68_sell_all_loot_counters`, `69_sell_all_loot_instance_unique`,
+`70_query_bundles`, `71_sell_items_batch` и `72_command_bundles`; следующий новый шаг берёт `idx` 75.
 
 ## Три ситуации
 
