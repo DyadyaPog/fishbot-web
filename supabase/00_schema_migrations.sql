@@ -37,7 +37,7 @@ comment on table public.migration_order is
 -- Набор шагов для чистой базы: 42 файла. Номера idx сохранили исходные
 -- значения, поэтому в списке есть пропуски — это шаги, которые целиком
 -- переписаны более поздними и удалены (см. delete ниже). Следующий новый шаг
--- берёт idx 77: 75 — 73, 76 — 74 (аквариум из кабинета).
+-- берёт idx 78: 77 — 75 (объявления на канал и общие).
 insert into public.migration_order (idx, filename) values
     (1,  '01_items.sql'),
     (2,  '02_items_seed.sql'),
@@ -92,7 +92,7 @@ insert into public.migration_order (idx, filename) values
     (73, '71_sell_items_batch.sql'),
     (74, '72_command_bundles.sql'),
     (75, '73_aquarium.sql'),
-    (76, '74_aquarium_web.sql')
+    (77, '75_announcements.sql')
 on conflict (idx) do update set filename = excluded.filename;
 
 -- Шаги, которых больше нет: их содержимое перенесено в более поздние файлы
@@ -156,6 +156,14 @@ delete from public.migration_order o
      '63_player_catch_history_cabinet.sql',
      '64_revert_player_catch_history_cabinet.sql'
  );
+
+-- Шаг 74 объединён с 73: убираем его из порядка, чтобы старый файл нельзя было
+-- запустить после объединения. Уже отмеченные записи в schema_migrations не трогаем.
+delete from public.migration_order o
+ where o.filename = '74_aquarium_web.sql'
+   and not exists (
+       select 1 from public.schema_migrations m where m.filename = o.filename
+   );
 
 -- Новый шаг: впишите строку в insert выше (idx 68 и далее) и создайте файл.
 -- Файл, которого нет в списке, assert_migration не пропустит.

@@ -260,6 +260,10 @@
         shopMinutes: 0,
         /* Realtime-канал shop_state: подписка живёт до выхода из аккаунта. */
         shopChannel: null,
+        /* Объявления: список активных и realtime-канал. */
+        announcements: [],
+        announcementChannel: null,
+        announcementTimer: null,
         /* Перетаскиваемая рыба: { kind: 'add'|'remove', id } или null. */
         aquariumDrag: null,
         aquariumBusy: false
@@ -586,6 +590,11 @@
             subscribeShopState();
             startShopTicker();
 
+            /* Объявления: читаем и подписываемся на realtime-обновления. */
+            await loadAnnouncements();
+            subscribeAnnouncements();
+            startAnnouncementTimer();
+
             setStatus(state.username ? `Twitch · ${state.username}` : 'Вход выполнен', true);
             renderAll();
             if (state.channels.length) showTab(state.tab || 'profile');
@@ -779,6 +788,7 @@
             await loadItemsCatalog(true);
             const channel = currentChannel();
             if (channel) await loadChannel(channel.id);
+            await loadAnnouncements();
             renderAll();
             toast('Данные обновлены.');
         } catch (error) {
@@ -851,6 +861,7 @@
         document.querySelectorAll('.nav-links button').forEach((button) => button.classList.remove('active'));
         el('btn-profile').classList.add('active');
         el('page-title').textContent = 'Кабинет';
+        renderAnnouncements();
         if (window.Aquarium) {
             window.Aquarium.setFish([]);
             window.Aquarium.setMode('background');
@@ -884,6 +895,7 @@
         state.channelId = id;
         rememberChannel(id);
         if (!state.demo) await loadChannel(id);
+        if (!state.demo) await loadAnnouncements();
 
         /* У каждого канала своё окно магазина: сбрасываем прошлое состояние. */
         const channelForShop = currentChannel();
@@ -2152,6 +2164,117 @@
         state.shopChannel = null;
     }
 
+    /* Активно ли объявление в данный момент (по времени и отметке выполнения). */
+    function isAnnouncementActive(row) {
+        if (!row || row.completed_at) return false;
+        const now = Date.now();
+        const starts = row.starts_at ? new Date(row.starts_at).getTime() : null;
+        const ends = row.ends_at ? new Date(row.ends_at).getTime() : null;
+        if (starts != null && Number.isFinite(starts) && starts > now) return false;
+        if (ends != null && Number.isFinite(ends) && ends <= now) return false;
+        return true;
+    }
+
+    /* Читаем объявления текущего канала и общие. */
+    async function loadAnnouncements() {
+        if (!SUPABASE_READY || !client || state.demo || !state.session) return;
+        const channel = currentChannel();
+        const channelId = channel ? channel.id : state.channelId;
+        try {
+            let query = client
+                .from('announcements')
+                .select('id,title,body,type,channel_id,starts_at,ends_at,completed_at,created_at')
+                .order('created_at', { ascending: false });
+            if (channelId) {
+                query = query.or(`channel_id.is.null,channel_id.eq.${Number(channelId)}`);
+            } else {
+                query = query.is('channel_id', null);
+            }
+            const { data, error } = await query;
+            if (error) throw error;
+            state.announcements = data || [];
+            renderAnnouncements();
+        } catch (error) {
+            console.warn('announcements:', error.message);
+            state.announcements = [];
+            renderAnnouncements();
+        }
+    }
+
+    /* Realtime: новые/изменённые объявления приходят без обновления страницы. */
+    function subscribeAnnouncements() {
+        if (!SUPABASE_READY || !client || state.demo || !state.session || state.announcementChannel) return;
+        try {
+            state.announcementChannel = client
+                .channel('announcements')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'announcements' },
+                    (payload) => {
+                        const row = payload.new && Object.keys(payload.new).length
+                            ? payload.new
+                            : payload.old;
+                        /* Объявление другого канала нас не касается; глобальные приходят всем. */
+                        if (row?.channel_id != null && state.channelId && String(row.channel_id) !== String(state.channelId)) {
+                            return;
+                        }
+                        loadAnnouncements();
+                    }
+                )
+                .subscribe();
+        } catch (error) {
+            console.warn('announcements realtime:', error.message);
+        }
+    }
+
+    function unsubscribeAnnouncements() {
+        if (state.announcementChannel && client) {
+            try { client.removeChannel(state.announcementChannel); } catch (e) { /* приватный режим */ }
+        }
+        state.announcementChannel = null;
+        state.announcements = [];
+        stopAnnouncementTimer();
+    }
+
+    /* Раз в минуту перепроверяем starts_at/ends_at/completed_at без realtime. */
+    function startAnnouncementTimer() {
+        if (state.announcementTimer) return;
+        state.announcementTimer = setInterval(() => {
+            if (state.demo || !state.session) return;
+            renderAnnouncements();
+        }, 60 * 1000);
+    }
+
+    function stopAnnouncementTimer() {
+        if (state.announcementTimer) {
+            clearInterval(state.announcementTimer);
+            state.announcementTimer = null;
+        }
+    }
+
+    function renderAnnouncements() {
+        const node = el('announcements');
+        if (!node) return;
+        const rows = (state.announcements || []).filter(isAnnouncementActive);
+        if (!rows.length) {
+            node.hidden = true;
+            node.innerHTML = '';
+            return;
+        }
+        node.hidden = false;
+        node.innerHTML = rows.map((row) => {
+            const scope = row.channel_id == null ? 'Общее объявление' : 'Объявление канала';
+            return `<div class="notice notice-announcement">
+                <div class="announcement-head">
+                    <span class="announcement-icon">📢</span>
+                    <div class="announcement-title">${esc(row.title || '')}</div>
+                </div>
+                <div class="announcement-body">${esc(row.body || '')}</div>
+                <div class="announcement-meta">${esc(scope)}</div>
+            </div>`;
+        }).join('');
+    }
+
     /* Открытие магазина: тост и подсветка, но только один раз на окно. */
     function handleShopStateChange(channelId) {
         const channel = state.channels.find((entry) => entry.id === channelId);
@@ -2562,6 +2685,7 @@
         renderAquarium();
         renderLoadout();
         renderShop();
+        renderAnnouncements();
     }
 
     function feedbackWordCount(text) {
@@ -3310,7 +3434,23 @@
         if (state.channels[1]) state.shopState.set(state.channels[1].id, Date.now() + 8 * 60 * 1000);
         state.shopWasOpen = isArtifactShopOpen(state.channelId);
 
+        /* Демо: пример объявления, чтобы было видно, как оно выглядит. */
+        state.announcements = [
+            {
+                id: 'demo-announcement',
+                type: 'info',
+                title: 'Тестовое объявление',
+                body: 'Так выглядит объявление в кабинете. Оно обновляется само.',
+                channel_id: null,
+                starts_at: new Date().toISOString(),
+                ends_at: null,
+                completed_at: null,
+                created_at: new Date().toISOString()
+            }
+        ];
+
         setStatus('Демо-данные', true);
+        startAnnouncementTimer();
         renderAll();
         showTab('profile');
         toast('Демо-режим: два канала, данные ненастоящие');
@@ -3324,9 +3464,12 @@
             state.username = '';
             state.shopState = new Map();
             state.shopWasOpen = false;
+            state.announcements = [];
+            stopAnnouncementTimer();
             if (state.session) { loadPlayer(); return; }
             setStatus('Гостевой режим', false);
             renderShop();
+            renderAnnouncements();
             renderAuthOnly();
             renderChannels();
             renderChip();
@@ -3369,6 +3512,7 @@
         }
 
         unsubscribeShopState();
+        unsubscribeAnnouncements();
 
         if (shopTicker) {
             clearInterval(shopTicker);
@@ -3398,6 +3542,8 @@
         renderArtifacts();
         renderLoadout();
         renderShop();
+        stopAnnouncementTimer();
+        renderAnnouncements();
         toast('Вы вышли из аккаунта');
     }
 
@@ -3411,6 +3557,7 @@
             state.shopWasOpen = false;
             setStatus('Гостевой режим', false);
             renderShop();
+            renderAnnouncements();
             renderAuthOnly();
             renderChannels();
             renderChip();

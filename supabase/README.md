@@ -61,8 +61,8 @@
 | 70 | `70_query_bundles.sql` | парные чтения команд: `leviathan_state_json`, `fish_prepare`, `abyss_status` — `!fish`, `!бездна`, `!вниз` и `!всплыть` обходятся одним запросом вместо четырёх–семи (настройки канала приходят внутри состояния Левиафана, дважды не передаются) |
 | 71 | `71_sell_items_batch.sql` | `sell_items_batch`: `!sell [название]` продаёт все подходящие строки одной транзакцией вместо вызова `sell_item` на каждую |
 | 72 | `72_command_bundles.sql` | `cleanse_artifact_bundle` (ответ очистки сразу содержит обновлённую строку сумки), `admin_adjust_balance` (порог 0 в одной транзакции), `repair_items` (ремонт списка одной транзакцией) и `inventory_view` (сумка с ценами, игрок и баффы одним ответом) — `!очистить`, `!обезжирить`, `!repair` и `!инвентарь` без лишних запросов |
-| 73 | `73_aquarium.sql` | аквариум канала: таблица `aquarium` (до 10 рыб, каждая рыба — своя строка без `quantity`, тип поведения лежит в `meta.fish_type`) и RPC `aquarium_add`/`aquarium_remove`/`aquarium_list` — рыба переезжает из сумки и обратно одной транзакцией |
-| 74 | `74_aquarium_web.sql` | аквариум из кабинета: RPC `aquarium_add_item`/`aquarium_remove_item` для вошедшего игрока — перетаскивание одной рыбы между сумкой и аквариумом |
+| 73 | `73_aquarium.sql` | аквариум канала: таблица `aquarium` (до 10 рыб, каждая рыба — своя строка без `quantity`, тип поведения лежит в `meta.fish_type`) и RPC `aquarium_add`/`aquarium_remove`/`aquarium_list` (бот) плюс `aquarium_add_item`/`aquarium_remove_item` (кабинет, по `auth.uid()`) — рыба переезжает из сумки и обратно одной транзакцией |
+| 75 | `75_announcements.sql` | объявления на канал и общие для всех: таблица `announcements`, RLS, Realtime; активность по времени или до отметки «выполнено» админом; тип/серьёзность `type` (info/notice/warning/critical); сообщение при завершении: `completion_message`, `completion_broadcast_all`, `completion_sent_at` |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -124,6 +124,7 @@
 71_sell_items_batch.sql
 72_command_bundles.sql
 73_aquarium.sql
+75_announcements.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен

@@ -6,7 +6,7 @@
 // на которых у игрока есть данные, и позволяет переключаться между ними.
 window.FISHBOT_CONFIG = {
     // Версия кабинета для отображения в интерфейсе.
-    appVersion: '0.5.0',
+    appVersion: '0.6.0',
     supabaseUrl: '',
     supabaseAnonKey: '',
     // Адрес Edge Function, которая ведёт авторизацию бота для channel:bot:
@@ -19,5 +19,5 @@ window.FISHBOT_CONFIG = {
     // Версия схемы данных: 9 — временные баффы расходников (player_buffs, шаг 63).
     schemaVersion: 9,
     // Общая версия набора картинок рыб: при обновлении изображений поднимайте это число.
-    imagesVersion: 7
+    imagesVersion: 8
 };
