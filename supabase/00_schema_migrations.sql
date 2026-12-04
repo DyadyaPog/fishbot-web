@@ -37,8 +37,7 @@ comment on table public.migration_order is
 -- Набор шагов для чистой базы: 42 файла. Номера idx сохранили исходные
 -- значения, поэтому в списке есть пропуски — это шаги, которые целиком
 -- переписаны более поздними и удалены (см. delete ниже). Следующий новый шаг
--- берёт idx 72: 65 занят шагом 63, 66 — шагом 64, 67 — шагом 65, 68 — шагом 66,
--- 69 — шагом 67, 70 — шагом 68, 71 — шагом 69.
+-- берёт idx 77: 75 — 73, 76 — 74 (аквариум из кабинета).
 insert into public.migration_order (idx, filename) values
     (1,  '01_items.sql'),
     (2,  '02_items_seed.sql'),
@@ -91,7 +90,9 @@ insert into public.migration_order (idx, filename) values
     (71, '69_sell_all_loot_instance_unique.sql'),
     (72, '70_query_bundles.sql'),
     (73, '71_sell_items_batch.sql'),
-    (74, '72_command_bundles.sql')
+    (74, '72_command_bundles.sql'),
+    (75, '73_aquarium.sql'),
+    (76, '74_aquarium_web.sql')
 on conflict (idx) do update set filename = excluded.filename;
 
 -- Шаги, которых больше нет: их содержимое перенесено в более поздние файлы

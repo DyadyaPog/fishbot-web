@@ -2435,3 +2435,297 @@ body.auth-pending #page-title { visibility: hidden; }
     font-size: .8rem;
     color: #ffd166;
 }
+
+
+/* ===== Аквариум: canvas фоном и сцена на вкладке ===== */
+
+#aquarium-counter { white-space: nowrap; }
+
+.content { z-index: 2; }
+
+#aquarium-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 1;
+    display: block;
+    pointer-events: none;
+}
+
+#aquarium-canvas.in-stage {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    pointer-events: auto;
+}
+
+#aquarium .aquarium-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 1.25rem;
+    height: calc(100vh - 200px);
+    min-height: 380px;
+}
+
+.aquarium-stage {
+    position: relative;
+    overflow: hidden;
+    border-radius: 20px;
+    border: 1px solid var(--glass-border);
+    background-color: rgba(2, 6, 23, 0.92);
+    background-image: url('https://early-river-7421.a.tuna.free/storage/v1/object/public/aquarium/aquarium_bg.webp');
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
+    box-shadow: inset 0 0 70px rgba(2, 132, 199, 0.18);
+}
+
+
+.aquarium-empty {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    pointer-events: none;
+}
+
+.aquarium-empty[hidden] { display: none; }
+
+.aquarium-empty code {
+    color: var(--accent-primary);
+    font-size: 0.9em;
+}
+
+.aquarium-list-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 1.1rem;
+    border: 1px solid var(--glass-border);
+    border-radius: 20px;
+    background: var(--bg-glass);
+    backdrop-filter: var(--glass-blur);
+}
+
+.aquarium-list-panel .panel-header {
+    margin-bottom: 0.8rem;
+}
+
+.aquarium-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-height: 0;
+    padding-right: 0.2rem;
+    overflow-y: auto;
+    list-style: none;
+    scrollbar-width: thin;
+}
+
+.aquarium-row {
+    display: flex;
+    gap: 0.7rem;
+    align-items: center;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    cursor: grab;
+    outline: none;
+    transition: var(--transition);
+}
+
+.aquarium-row:hover,
+.aquarium-row.is-hovered,
+.aquarium-row:focus-visible {
+    border-color: rgba(56, 189, 248, 0.28);
+    background: rgba(56, 189, 248, 0.1);
+}
+
+.aquarium-thumb {
+    flex-shrink: 0;
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    background: rgba(2, 6, 23, 0.5);
+    object-fit: contain;
+}
+
+.aquarium-row-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.aquarium-row-name {
+    overflow: hidden;
+    color: var(--text-main);
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.aquarium-row-meta {
+    color: var(--text-muted);
+    font-size: 0.74rem;
+}
+
+.aquarium-tooltip {
+    position: fixed;
+    z-index: 300;
+    padding: 0.35rem 0.65rem;
+    transform: translate(-50%, -100%);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    border-radius: 999px;
+    background: rgba(2, 6, 23, 0.92);
+    color: var(--text-main);
+    font-size: 0.78rem;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.aquarium-tooltip[hidden] { display: none; }
+
+@media (max-width: 1000px) {
+    #aquarium .aquarium-layout {
+        grid-template-columns: 1fr;
+        height: auto;
+    }
+
+    .aquarium-stage {
+        height: 56vh;
+        min-height: 320px;
+    }
+
+    .aquarium-list-panel {
+        max-height: 240px;
+    }
+}
+
+
+/* Аквариум: сумка, перетаскивание и действия со строками */
+
+.aquarium-list-panel {
+    overflow: hidden;
+}
+
+#aquarium-list {
+    flex: 1 1 auto;
+    min-height: 120px;
+}
+
+.aquarium-bag-header {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 0.9rem 0 0.45rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--glass-border);
+    color: var(--text-accent);
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+.aquarium-bag-count {
+    color: var(--text-muted);
+    font-size: 0.75rem;
+}
+
+.aquarium-bag-list {
+    flex: 0 1 42%;
+    max-height: 42%;
+    min-height: 60px;
+}
+
+.aquarium-hint {
+    flex-shrink: 0;
+    padding-top: 0.55rem;
+    color: var(--text-dim);
+    font-size: 0.7rem;
+    line-height: 1.35;
+}
+
+.aquarium-row {
+    position: relative;
+    cursor: grab;
+}
+
+.aquarium-row:active {
+    cursor: grabbing;
+}
+
+.aquarium-row-action {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin-left: auto;
+    padding: 0;
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    line-height: 1;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.aquarium-row-action:hover {
+    border-color: rgba(56, 189, 248, 0.4);
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--text-main);
+}
+
+.aquarium-row-remove .aquarium-row-action:hover {
+    border-color: rgba(239, 68, 68, 0.45);
+    background: rgba(239, 68, 68, 0.16);
+}
+
+.aquarium-empty-row {
+    padding: 0.65rem 0.6rem;
+    color: var(--text-dim);
+    font-size: 0.76rem;
+    line-height: 1.4;
+}
+
+.aquarium-drop-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 1.1rem;
+    z-index: 3;
+    padding: 0.5rem 0.9rem;
+    transform: translateX(-50%);
+    border: 1px dashed rgba(56, 189, 248, 0.6);
+    border-radius: 999px;
+    background: rgba(2, 6, 23, 0.85);
+    color: var(--accent-primary);
+    font-size: 0.78rem;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.aquarium-drop-hint[hidden] { display: none; }
+
+.aquarium-stage.is-drop-target {
+    border-color: rgba(56, 189, 248, 0.8);
+    box-shadow: inset 0 0 70px rgba(56, 189, 248, 0.3), 0 0 0 2px rgba(56, 189, 248, 0.25);
+}
+
+.aquarium-list-panel.is-drop-target {
+    border-color: rgba(56, 189, 248, 0.65);
+    background: rgba(56, 189, 248, 0.1);
+}

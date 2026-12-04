@@ -7,3 +7,4 @@ Thumbs.db
 _site/
 /package-lock.json
 /package.json
+/assets/.venv/

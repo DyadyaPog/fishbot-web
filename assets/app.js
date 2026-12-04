@@ -28,6 +28,7 @@
     const ITEMS_CACHE_AT_KEY = 'fishbot.items.catalog.at';
     const ITEMS_CACHE_TTL = 60 * 60 * 1000;
     const MAX_CATCHES = 10;
+    const AQUARIUM_LIMIT = 10;
     const FEEDBACK_MIN_CHARS = 20;
     const FEEDBACK_MAX_CHARS = 500;
     const FEEDBACK_MIN_WORDS = 3;
@@ -62,13 +63,15 @@
         return 10 + Math.min(10, bonus);
     }
 
+    /* Эмодзи редкости синхронизированы с RARITY_DETAILS бота
+       (src/config/constants.js). */
     const RARITY = {
-        common: { icon: '🐟', color: 'var(--rarity-common)' },
-        uncommon: { icon: '✨', color: 'var(--rarity-uncommon)' },
-        rare: { icon: '💎', color: 'var(--rarity-rare)' },
-        epic: { icon: '🔮', color: 'var(--rarity-epic)' },
-        legendary: { icon: '👑', color: 'var(--rarity-legendary)' },
-        mythic: { icon: '🌌', color: 'var(--rarity-mythic)' },
+        common: { icon: '⚪️', color: 'var(--rarity-common)' },
+        uncommon: { icon: '🟢', color: 'var(--rarity-uncommon)' },
+        rare: { icon: '🔵', color: 'var(--rarity-rare)' },
+        epic: { icon: '🟣', color: 'var(--rarity-epic)' },
+        legendary: { icon: '🟡', color: 'var(--rarity-legendary)' },
+        mythic: { icon: '🔴', color: 'var(--rarity-mythic)' },
         hidden: { icon: '🌑', color: 'var(--rarity-hidden)', hidden: true },
         trash: { icon: '🗑️', color: 'var(--rarity-trash)' },
         treasure: { icon: '💰', color: 'var(--rarity-treasure)' },
@@ -256,7 +259,10 @@
         shopWasOpen: false,
         shopMinutes: 0,
         /* Realtime-канал shop_state: подписка живёт до выхода из аккаунта. */
-        shopChannel: null
+        shopChannel: null,
+        /* Перетаскиваемая рыба: { kind: 'add'|'remove', id } или null. */
+        aquariumDrag: null,
+        aquariumBusy: false
     };
 
     const TITLES = {
@@ -264,6 +270,7 @@
         inventory: 'Инвентарь',
         artifacts: 'Артефакты',
         collection: 'Коллекция',
+        aquarium: 'Аквариум',
         shop: 'Магазин',
         loadout: 'Экипировка',
         feedback: 'Отзыв',
@@ -345,6 +352,7 @@
                     state.itemsCatalog = new Map((arr || []).map((x) => [String(x.id), {
                         name: x.name, rarity: x.rarity, price: x.price, kind: x.kind, description: x.description,
                         image_path: x.image_path || null,
+                        sprite_path: x.sprite_path || null,
                         type_modifiers: x.type_modifiers || null, rarity_modifiers: x.rarity_modifiers || null
                     }]));
                     state.itemsCatalogLoaded = true;
@@ -357,11 +365,12 @@
                (25_items_public.sql), где только витринные колонки. */
             const { data, error } = await client
                 .from('items_public')
-                .select('id,name,rarity,price,kind,description,image_path,type_modifiers,rarity_modifiers');
+                .select('id,name,rarity,price,kind,description,image_path,sprite_path,type_modifiers,rarity_modifiers');
             if (error) throw error;
             state.itemsCatalog = new Map((data || []).map((x) => [String(x.id), {
                 name: x.name, rarity: x.rarity, price: x.price, kind: x.kind, description: x.description,
                 image_path: x.image_path || null,
+                sprite_path: x.sprite_path || null,
                 type_modifiers: x.type_modifiers || null, rarity_modifiers: x.rarity_modifiers || null
             }]));
             state.itemsCatalogLoaded = true;
@@ -488,6 +497,32 @@
             /* Модификаторы снаряжения: из справочника items, с fallback на meta. */
             type_modifiers: (item && item.type_modifiers) ? item.type_modifiers : (rawMeta.type_modifiers || null),
             rarity_modifiers: (item && item.rarity_modifiers) ? item.rarity_modifiers : (rawMeta.rarity_modifiers || null)
+        };
+    }
+
+    /* Строка аквариума: RPC бота уже скопировал имя, редкость и вес в meta,
+       поэтому справочник items здесь только запасной вариант. */
+    function mapAquariumRow(row) {
+        const rawMeta = (row.meta && typeof row.meta === 'object')
+            ? row.meta
+            : (typeof row.meta === 'string' ? (function () {
+                try {
+                    const parsed = JSON.parse(row.meta);
+                    return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+                } catch (e) { return {}; }
+            })() : {});
+        const item = itemMeta(row.item_id) || {};
+        const weight = Number(rawMeta.weight);
+        return {
+            id: String(row.id),
+            itemId: String(row.item_id || ''),
+            fishType: (rawMeta.fish_type || rawMeta.fishType)
+                ? String(rawMeta.fish_type || rawMeta.fishType)
+                : null,
+            name: String(rawMeta.name || item.name || row.item_id || 'Рыба'),
+            rarity: String(rawMeta.rarity || item.rarity || 'common').toLowerCase(),
+            weight: Number.isFinite(weight) ? weight : 0,
+            caughtAt: row.created_at || null
         };
     }
 
@@ -631,7 +666,7 @@
             toast('Не удалось загрузить справочник предметов');
         }
 
-        const [inventory, catches, chances, buffs] = await Promise.all([
+        const [inventory, catches, chances, buffs, aquarium] = await Promise.all([
             /* Справочник items подгружается отдельно и кэшируется локально,
                поэтому здесь только данные игрока — без join и без дублирования
                метаданных. */
@@ -663,7 +698,13 @@
                 .select('buff_id,item_id,stack_group,buff_name,effects,ends_at')
                 .eq('channel_id', channelId)
                 .eq('user_id', state.userId)
-                .order('stack_group')
+                .order('stack_group'),
+            /* Аквариум — таблица шага 73; её может ещё не быть, канал не ломаем. */
+            client.from('aquarium')
+                .select('id,item_id,meta,created_at')
+                .eq('channel_id', channelId)
+                .eq('user_id', state.userId)
+                .order('id')
         ]);
 
         const error = inventory.error || catches.error;
@@ -679,6 +720,12 @@
 
         channel.loadError = null;
         channel.inventory = (inventory.data || []).map(mapInventoryRow);
+        if (aquarium.error) {
+            console.warn('aquarium:', aquarium.error.message);
+            channel.aquarium = [];
+        } else {
+            channel.aquarium = (aquarium.data || []).map(mapAquariumRow);
+        }
 
         if (chances.error) {
             console.warn('player_chances:', chances.error.message);
@@ -774,6 +821,9 @@
         const target = el(name);
         if (target) target.classList.add('active');
         if (name === 'profile') scheduleCatchesMinHeight();
+        if (window.Aquarium) {
+            window.Aquarium.setMode(name === 'aquarium' ? 'stage' : 'background');
+        }
 
         document.querySelectorAll('.nav-links button').forEach((button) => button.classList.remove('active'));
         const navButton = el(`btn-${name}`);
@@ -782,7 +832,9 @@
         const title = el('page-title');
         if (title) title.textContent = TITLES[name] || 'Кабинет';
 
-        if (name === 'shop') {
+        if (name === 'aquarium') {
+            renderAquarium();
+        } else if (name === 'shop') {
             openShopTab();
         } else if (name === 'collection') {
             renderCollection();
@@ -799,6 +851,11 @@
         document.querySelectorAll('.nav-links button').forEach((button) => button.classList.remove('active'));
         el('btn-profile').classList.add('active');
         el('page-title').textContent = 'Кабинет';
+        if (window.Aquarium) {
+            window.Aquarium.setFish([]);
+            window.Aquarium.setMode('background');
+        }
+        renderAquarium();
     }
 
     /* Список каналов появляется только когда есть данные: страница ничего не знает
@@ -1242,9 +1299,21 @@
         return imageCacheClearPromise;
     }
 
+    /* Демо-сумка хранит искусственные id (fish_common_2 и т. п.):
+       показываем для них настоящую картинку рыбы, а не битую ссылку. */
+    const DEMO_FISH_IMAGES = {
+        common: 'perch', uncommon: 'crucian', rare: 'crucian',
+        epic: 'catfish', legendary: 'sturgeon', mythic: 'golden_carp',
+        trash: 'perch', treasure: 'sturgeon', hidden: 'perch'
+    };
+
     function fishImageUrl(item) {
         if (!item) return '';
+        const demoId = /^fish_(common|uncommon|rare|epic|legendary|mythic|trash|treasure|hidden)_\d+$/i.exec(String(item.id || ''));
         let path = item.image_path ? String(item.image_path) : `assets/fish-images/${item.id}.webp`;
+        if (demoId) {
+            path = `assets/fish-images/${DEMO_FISH_IMAGES[demoId[1].toLowerCase()] || 'perch'}.webp`;
+        }
         if (!/[\/]/.test(path) && !/^https?:/i.test(path)) {
             path = `assets/fish-images/${path}`;
         }
@@ -2490,6 +2559,7 @@
         renderInventory();
         renderArtifacts();
         renderCollection();
+        renderAquarium();
         renderLoadout();
         renderShop();
     }
@@ -2839,6 +2909,372 @@
         }
     }
 
+    /* Демо-аквариум: те же рыбы, что в коллекции, плюс повторы — видно стаю. */
+    function demoAquariumRows(channelIndex) {
+        const now = Date.now();
+        const base = (DEMO_FISH || []).map((fish, index) => ({
+            id: `demo-aquarium-${channelIndex}-${index}`,
+            itemId: fish.id,
+            fishType: null,
+            name: fish.name,
+            rarity: fish.rarity,
+            weight: 350 + index * 680,
+            caughtAt: new Date(now - (index + 1) * 37 * 60000).toISOString()
+        }));
+        if (channelIndex !== 0) return base.slice(0, 4);
+        [0, 1, 2].forEach((sourceIndex) => {
+            base.push({
+                ...base[sourceIndex],
+                id: `demo-aquarium-${channelIndex}-extra-${sourceIndex}`,
+                weight: 900 + sourceIndex * 540,
+                caughtAt: new Date(now - (sourceIndex + 8) * 11 * 60000).toISOString()
+            });
+        });
+        return base.slice(0, AQUARIUM_LIMIT);
+    }
+
+    /* Рыбы, которые можно запустить: только item_type = fish, без мусора
+       и сокровищ (они тоже лежат в сумке с типом FISH в старом UI). */
+    function aquariumBagFish(channel) {
+        if (!channel) return [];
+        return (channel.inventory || []).filter((item) => String(item.kind || item.item_type || '').toLowerCase() === 'fish' && !['trash', 'treasure'].includes(String(item.rarity || '').toLowerCase()));
+    }
+
+    function aquariumRowHtml(row, source) {
+        const rarity = String(row.rarity || 'common').toLowerCase();
+        const rarityMeta = RARITY[rarity] || RARITY.common;
+        const weight = Number(row.weight) > 0
+            ? `Вес: ${(Number(row.weight) / 1000).toFixed(3)} кг`
+            : '';
+        const when = source === 'aquarium' && row.caughtAt ? relativeTime(row.caughtAt) : '';
+        const meta = [weight, when].filter(Boolean).join(' · ');
+        const itemId = source === 'aquarium' ? row.itemId : row.item_id;
+        const name = source === 'aquarium' ? row.name : row.name;
+        const action = source === 'aquarium' ? 'remove' : 'add';
+        const id = source === 'aquarium' ? row.id : row.id;
+        const aria = source === 'aquarium' ? 'Убрать рыбу в сумку' : 'Запустить рыбу в аквариум';
+        return `<li class="aquarium-row aquarium-row-${source}" draggable="true"
+                data-aquarium-id="${esc(id)}"
+                data-drag-kind="${action === 'add' ? 'add' : 'remove'}"
+                data-drag-id="${esc(id)}"
+                tabindex="0">
+            <img class="aquarium-thumb" src="${esc(fishImageUrl({ id: itemId }))}" alt="" loading="lazy" draggable="false">
+            <span class="aquarium-row-body">
+                <span class="aquarium-row-name">${esc(name)}</span>
+                <span class="aquarium-row-meta">${rarityMeta.icon} ${esc(RARITY_LABELS[rarity] || rarity)}${meta ? ' · ' + esc(meta) : ''}</span>
+            </span>
+            <button class="aquarium-row-action" type="button"
+                data-aquarium-action="${action}"
+                data-aquarium-id="${esc(id)}"
+                title="${aria}" aria-label="${aria}" draggable="false">${action === 'add' ? '+' : '×'}</button>
+        </li>`;
+    }
+
+    /* Список рыб и передача тех же строк в Phaser: один aquarium.id — одна рыба. */
+    function renderAquarium() {
+        const list = el('aquarium-list');
+        const counter = el('aquarium-counter');
+        const empty = el('aquarium-empty');
+        if (!list) return;
+
+        const channel = currentChannel();
+        const rows = (channel && Array.isArray(channel.aquarium)) ? channel.aquarium : [];
+        const bag = aquariumBagFish(channel);
+        if (counter) counter.textContent = `${rows.length} / ${AQUARIUM_LIMIT}`;
+        if (empty) empty.hidden = rows.length > 0 || !channel;
+
+        list.innerHTML = rows.map((row) => aquariumRowHtml(row, 'aquarium')).join('');
+
+        const bagList = el('aquarium-bag-list');
+        const bagCount = el('aquarium-bag-count');
+        if (bagCount) bagCount.textContent = String(bag.length);
+        if (bagList) {
+            bagList.innerHTML = bag.length
+                ? bag.map((item) => aquariumRowHtml(item, 'bag')).join('')
+                : '<li class="aquarium-empty-row">В сумке нет рыб — поймайте кого-нибудь.</li>';
+        }
+
+        const fallbackThumb = (root) => {
+            if (!root) return;
+            root.querySelectorAll('img').forEach((img) => {
+                if (img.dataset.fallback === '1') return;
+                img.dataset.fallback = '1';
+                img.addEventListener('error', () => {
+                    img.src = `assets/fish-images/perch.webp?v=${IMAGES_VERSION}`;
+                }, { once: true });
+            });
+        };
+        fallbackThumb(list);
+        fallbackThumb(bagList);
+
+        if (window.Aquarium) {
+            try {
+                const aquariumRows = (rows || []).map((row) => {
+                    const itemId = String((row && (row.itemId || row.item_id)) || '');
+                    const meta = itemMeta(itemId);
+                    return {
+                        ...row,
+                        spritePath: (meta && meta.sprite_path) || row.spritePath || row.sprite_path || null
+                    };
+                });
+                window.Aquarium.setFish(aquariumRows);
+            } catch (error) {
+                console.warn('aquarium scene:', error);
+            }
+        }
+    }
+
+    /* Наведение на строку подсвечивает рыбу, наведение на рыбу — строку.
+       Перетаскивание: из сумки на сцену — добавить, из аквариума в сумку — убрать. */
+    function bindAquarium() {
+        const list = el('aquarium-list');
+        const bagList = el('aquarium-bag-list');
+        const panel = el('aquarium-panel');
+        const stage = el('aquarium-stage');
+        const dropHint = el('aquarium-drop-hint');
+        if (!list) return;
+
+        const rowFrom = (node) => (node && node.closest ? node.closest('[data-aquarium-id]') : null);
+        const clearDrop = () => {
+            state.aquariumDrag = null;
+            if (stage) stage.classList.remove('is-drop-target');
+            if (list) list.classList.remove('is-drop-target');
+            if (bagList) bagList.classList.remove('is-drop-target');
+            if (dropHint) dropHint.hidden = true;
+        };
+
+        list.addEventListener('pointerover', (event) => {
+            const row = rowFrom(event.target);
+            if (row && window.Aquarium) window.Aquarium.highlight(row.dataset.aquariumId);
+        });
+        list.addEventListener('pointerout', (event) => {
+            const row = rowFrom(event.target);
+            if (!row || row.contains(event.relatedTarget)) return;
+            if (window.Aquarium) window.Aquarium.highlight(null);
+        });
+        list.addEventListener('focusin', (event) => {
+            const row = rowFrom(event.target);
+            if (row && window.Aquarium) window.Aquarium.highlight(row.dataset.aquariumId);
+        });
+        list.addEventListener('focusout', (event) => {
+            const row = rowFrom(event.target);
+            if (!row || row.contains(event.relatedTarget)) return;
+            if (window.Aquarium) window.Aquarium.highlight(null);
+        });
+        [list, bagList].forEach((node) => {
+            if (!node) return;
+            node.addEventListener('dragstart', (event) => {
+                const row = rowFrom(event.target);
+                if (!row) return;
+                state.aquariumDrag = {
+                    kind: row.dataset.dragKind === 'remove' ? 'remove' : 'add',
+                    id: row.dataset.dragId
+                };
+                if (event.dataTransfer) {
+                    event.dataTransfer.effectAllowed = state.aquariumDrag.kind === 'add' ? 'copy' : 'move';
+                    try { event.dataTransfer.setData('text/plain', row.dataset.dragId); } catch (e) {}
+                }
+            });
+            node.addEventListener('dragend', clearDrop);
+        });
+
+        if (stage) {
+            stage.addEventListener('dragover', (event) => {
+                if (!state.aquariumDrag || state.aquariumDrag.kind !== 'add') return;
+                event.preventDefault();
+                if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+                stage.classList.add('is-drop-target');
+                if (dropHint) dropHint.hidden = false;
+            });
+            stage.addEventListener('dragleave', (event) => {
+                if (stage.contains(event.relatedTarget)) return;
+                stage.classList.remove('is-drop-target');
+                if (dropHint) dropHint.hidden = true;
+            });
+            stage.addEventListener('drop', (event) => {
+                const drag = state.aquariumDrag;
+                if (!drag || drag.kind !== 'add') { clearDrop(); return; }
+                event.preventDefault();
+                clearDrop();
+                addAquariumFish(drag.id);
+            });
+        }
+
+        /* Перенос между списками: в аквариум — из сумки, в сумку — из аквариума.
+           Список-источник сам по себе не считается зоной сброса, поэтому
+           отпускание мыши над исходным списком ничего не удаляет. */
+        if (list) {
+            list.addEventListener('dragover', (event) => {
+                if (!state.aquariumDrag || state.aquariumDrag.kind !== 'add') return;
+                event.preventDefault();
+                if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+                list.classList.add('is-drop-target');
+            });
+            list.addEventListener('dragleave', (event) => {
+                if (list.contains(event.relatedTarget)) return;
+                list.classList.remove('is-drop-target');
+            });
+            list.addEventListener('drop', (event) => {
+                const drag = state.aquariumDrag;
+                if (!drag || drag.kind !== 'add') { clearDrop(); return; }
+                event.preventDefault();
+                clearDrop();
+                addAquariumFish(drag.id);
+            });
+        }
+
+        if (bagList) {
+            bagList.addEventListener('dragover', (event) => {
+                if (!state.aquariumDrag || state.aquariumDrag.kind !== 'remove') return;
+                event.preventDefault();
+                if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+                bagList.classList.add('is-drop-target');
+            });
+            bagList.addEventListener('dragleave', (event) => {
+                if (bagList.contains(event.relatedTarget)) return;
+                bagList.classList.remove('is-drop-target');
+            });
+            bagList.addEventListener('drop', (event) => {
+                const drag = state.aquariumDrag;
+                if (!drag || drag.kind !== 'remove') { clearDrop(); return; }
+                event.preventDefault();
+                clearDrop();
+                removeAquariumFish(drag.id);
+            });
+        }
+
+        document.addEventListener('click', (event) => {
+            const action = event.target.closest('[data-aquarium-action]');
+            if (!action) return;
+            event.preventDefault();
+            if (action.dataset.aquariumAction === 'add') addAquariumFish(action.dataset.aquariumId);
+            else removeAquariumFish(action.dataset.aquariumId);
+        });
+
+        list.addEventListener('click', (event) => {
+            if (event.target.closest('[data-aquarium-action]')) return;
+            const row = rowFrom(event.target);
+            if (row && window.Aquarium) window.Aquarium.focus(row.dataset.aquariumId);
+        });
+
+        if (window.Aquarium && window.Aquarium.onHover) {
+            window.Aquarium.onHover((id) => {
+                list.querySelectorAll('.aquarium-row').forEach((row) => {
+                    row.classList.toggle('is-hovered', id != null && row.dataset.aquariumId === String(id));
+                });
+            });
+        }
+    }
+
+    /* Перетаскивание в аквариум. В демо данные меняются локально, в базе —
+       через RPC aquarium_add_item / aquarium_remove_item (миграция 74). */
+    async function addAquariumFish(inventoryId) {
+        const channel = currentChannel();
+        if (!channel || state.aquariumBusy) return;
+        const item = (channel.inventory || []).find((entry) => entry.id === String(inventoryId));
+        if (!item) return;
+        const current = Array.isArray(channel.aquarium) ? channel.aquarium : [];
+        if (current.length >= AQUARIUM_LIMIT) {
+            toast(`В аквариуме уже ${AQUARIUM_LIMIT} рыб — сначала уберите кого-нибудь.`);
+            return;
+        }
+
+        if (state.demo) {
+            const weight = 600;
+            current.push({
+                id: `demo-aquarium-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                itemId: item.item_id,
+                fishType: null,
+                name: item.name,
+                rarity: item.rarity || 'common',
+                weight,
+                caughtAt: new Date().toISOString()
+            });
+            channel.aquarium = current;
+            if (Number(item.quantity) > 1) item.quantity = Number(item.quantity) - 1;
+            else channel.inventory = channel.inventory.filter((entry) => entry.id !== item.id);
+            renderAll();
+            toast(`${item.name} — в аквариуме`);
+            return;
+        }
+
+        if (!SUPABASE_READY || !client) return;
+        state.aquariumBusy = true;
+        try {
+            const { data, error } = await client.rpc('aquarium_add_item', {
+                p_channel_id: Number(channel.id),
+                p_inventory_id: Number(inventoryId)
+            });
+            if (error) throw error;
+            if (!data || data.ok !== true) {
+                toast(data && data.code === 'limit'
+                    ? 'В аквариуме нет места.'
+                    : 'Эту рыбу не удалось запустить.');
+                return;
+            }
+            await loadChannel(channel.id);
+            renderAll();
+            toast(`${data.name || 'Рыба'} — в аквариуме`);
+        } catch (error) {
+            console.warn('aquarium_add_item:', error && error.message);
+            toast('Добавление из кабинета пока недоступно в базе.');
+        } finally {
+            state.aquariumBusy = false;
+        }
+    }
+
+    async function removeAquariumFish(aquariumId) {
+        const channel = currentChannel();
+        if (!channel || state.aquariumBusy) return;
+        const rows = Array.isArray(channel.aquarium) ? channel.aquarium : [];
+        const row = rows.find((entry) => entry.id === String(aquariumId));
+        if (!row) return;
+
+        if (state.demo) {
+            channel.aquarium = rows.filter((entry) => entry.id !== row.id);
+            if (!Array.isArray(channel.inventory)) channel.inventory = [];
+            channel.inventory.unshift({
+                id: `demo-inventory-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                item_id: row.itemId,
+                item_type: 'FISH',
+                name: row.name,
+                rarity: row.rarity,
+                quantity: 1,
+                is_equipped: false,
+                meta: row.weight > 0 ? `Вес: ${(row.weight / 1000).toFixed(3)} кг` : ''
+            });
+            renderAll();
+            toast(`${row.name} — обратно в сумку`);
+            return;
+        }
+
+        if (!SUPABASE_READY || !client) return;
+        state.aquariumBusy = true;
+        try {
+            const { data, error } = await client.rpc('aquarium_remove_item', {
+                p_channel_id: Number(channel.id),
+                p_aquarium_id: Number(aquariumId)
+            });
+            if (error) throw error;
+            if (!data || data.ok !== true) {
+                if (data && data.code === 'no_space') {
+                    toast(`В сумке нет места (лимит ${data.limit || ''}).`);
+                } else {
+                    toast('Эту рыбу не удалось вернуть в сумку.');
+                }
+                return;
+            }
+            await loadChannel(channel.id);
+            renderAll();
+            toast(`${data.name || row.name} — обратно в сумку`);
+        } catch (error) {
+            console.warn('aquarium_remove_item:', error && error.message);
+            toast('Удаление из кабинета пока недоступно в базе.');
+        } finally {
+            state.aquariumBusy = false;
+        }
+    }
+
     function startDemo() {
         state.demo = true;
         state.userId = null;
@@ -2856,7 +3292,8 @@
             })),
             caughtFish: new Set(index === 0
                                  ? ['perch', 'pike', 'golden_carp']
-                 : ['perch', 'roach'])
+                 : ['perch', 'roach']),
+            aquarium: demoAquariumRows(index)
         }));
 
         const saved = savedChannel();
@@ -3186,6 +3623,11 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         bind();
+        bindAquarium();
+        window.addEventListener('aquarium-scene-drop-inventory', (event) => {
+            const id = event && event.detail && event.detail.id;
+            if (id) removeAquariumFish(id);
+        });
         renderChannels();
         /* До входа вкладка бота объясняет, что нужен Twitch. */
         renderBotChannel();

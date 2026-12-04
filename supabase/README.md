@@ -61,6 +61,8 @@
 | 70 | `70_query_bundles.sql` | парные чтения команд: `leviathan_state_json`, `fish_prepare`, `abyss_status` — `!fish`, `!бездна`, `!вниз` и `!всплыть` обходятся одним запросом вместо четырёх–семи (настройки канала приходят внутри состояния Левиафана, дважды не передаются) |
 | 71 | `71_sell_items_batch.sql` | `sell_items_batch`: `!sell [название]` продаёт все подходящие строки одной транзакцией вместо вызова `sell_item` на каждую |
 | 72 | `72_command_bundles.sql` | `cleanse_artifact_bundle` (ответ очистки сразу содержит обновлённую строку сумки), `admin_adjust_balance` (порог 0 в одной транзакции), `repair_items` (ремонт списка одной транзакцией) и `inventory_view` (сумка с ценами, игрок и баффы одним ответом) — `!очистить`, `!обезжирить`, `!repair` и `!инвентарь` без лишних запросов |
+| 73 | `73_aquarium.sql` | аквариум канала: таблица `aquarium` (до 10 рыб, каждая рыба — своя строка без `quantity`, тип поведения лежит в `meta.fish_type`) и RPC `aquarium_add`/`aquarium_remove`/`aquarium_list` — рыба переезжает из сумки и обратно одной транзакцией |
+| 74 | `74_aquarium_web.sql` | аквариум из кабинета: RPC `aquarium_add_item`/`aquarium_remove_item` для вошедшего игрока — перетаскивание одной рыбы между сумкой и аквариумом |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -121,6 +123,7 @@
 70_query_bundles.sql
 71_sell_items_batch.sql
 72_command_bundles.sql
+73_aquarium.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен
@@ -154,7 +157,8 @@
 Номера `65…73` в `migration_order` заняты шагами `63_player_buffs`, `64_leviathan`,
 `65_sell_all_loot`, `66_decrease_durability_amount`, `67_cast_pipeline`,
 `68_sell_all_loot_counters`, `69_sell_all_loot_instance_unique`,
-`70_query_bundles`, `71_sell_items_batch` и `72_command_bundles`; следующий новый шаг берёт `idx` 75.
+`70_query_bundles`, `71_sell_items_batch`, `72_command_bundles` и `73_aquarium`;
+следующий новый шаг берёт `idx` 76.
 
 ## Три ситуации
 
@@ -190,6 +194,7 @@ with checks(name, ok) as (values
     ('таблица accounts',                  to_regclass('public.accounts') is not null),
     ('таблица players',                   to_regclass('public.players') is not null),
     ('таблица inventory',                 to_regclass('public.inventory') is not null),
+    ('таблица aquarium',                  to_regclass('public.aquarium') is not null),
     ('таблица player_catch_history',      to_regclass('public.player_catch_history') is not null),
     ('триггер catches_history_trigger',   exists (
         select 1
