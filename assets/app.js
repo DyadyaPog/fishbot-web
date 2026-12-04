@@ -3058,7 +3058,7 @@
     }
 
     /* Рыбы, которые можно запустить: только item_type = fish, без мусора
-       и сокровищ (они тоже лежат в сумке с типом FISH в старом UI). */
+       и сокровищ (они тоже лежат в инвентаре с типом FISH в старом UI). */
     function aquariumBagFish(channel) {
         if (!channel) return [];
         return (channel.inventory || []).filter((item) => String(item.kind || item.item_type || '').toLowerCase() === 'fish' && !['trash', 'treasure'].includes(String(item.rarity || '').toLowerCase()));
@@ -3115,7 +3115,7 @@
         if (bagList) {
             bagList.innerHTML = bag.length
                 ? bag.map((item) => aquariumRowHtml(item, 'bag')).join('')
-                : '<li class="aquarium-empty-row">В сумке нет рыб — поймайте кого-нибудь.</li>';
+                : '<li class="aquarium-empty-row">В инвентаре нет рыб — поймайте кого-нибудь.</li>';
         }
 
         const fallbackThumb = (root) => {
@@ -3382,7 +3382,7 @@
             if (error) throw error;
             if (!data || data.ok !== true) {
                 if (data && data.code === 'no_space') {
-                    toast(`В сумке нет места (лимит ${data.limit || ''}).`);
+                    toast(`В инвентаре нет места (лимит ${data.limit || ''}).`);
                 } else {
                     toast('Эту рыбу не удалось вернуть в сумку.');
                 }
