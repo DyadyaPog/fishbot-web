@@ -3082,7 +3082,7 @@
                 data-drag-kind="${action === 'add' ? 'add' : 'remove'}"
                 data-drag-id="${esc(id)}"
                 tabindex="0">
-            <img class="aquarium-thumb" src="${esc(fishImageUrl({ id: itemId }))}" alt="" loading="lazy" draggable="false">
+            <img class="aquarium-thumb" src="${esc(fishImageUrl(itemMeta(itemId) || { id: itemId }))}" alt="" loading="lazy" draggable="false">
             <span class="aquarium-row-body">
                 <span class="aquarium-row-name">${esc(name)}</span>
                 <span class="aquarium-row-meta">${rarityMeta.icon} ${esc(RARITY_LABELS[rarity] || rarity)}${meta ? ' · ' + esc(meta) : ''}</span>
