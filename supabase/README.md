@@ -62,6 +62,7 @@
 | 71 | `71_sell_items_batch.sql` | `sell_items_batch`: `!sell [название]` продаёт все подходящие строки одной транзакцией вместо вызова `sell_item` на каждую |
 | 72 | `72_command_bundles.sql` | `cleanse_artifact_bundle` (ответ очистки сразу содержит обновлённую строку сумки), `admin_adjust_balance` (порог 0 в одной транзакции), `repair_items` (ремонт списка одной транзакцией) и `inventory_view` (сумка с ценами, игрок и баффы одним ответом) — `!очистить`, `!обезжирить`, `!repair` и `!инвентарь` без лишних запросов |
 | 73 | `73_aquarium.sql` | аквариум канала: таблица `aquarium` (до 10 рыб, каждая рыба — своя строка без `quantity`, тип поведения лежит в `meta.fish_type`) и RPC `aquarium_add`/`aquarium_remove`/`aquarium_list` (бот) плюс `aquarium_add_item`/`aquarium_remove_item` (кабинет, по `auth.uid()`) — рыба переезжает из сумки и обратно одной транзакцией |
+| 76 | `76_aquarium_lock.sql` | 12-часовой кулдаун на рыбу в аквариуме: колонка `added_at`, проверка в `aquarium_remove`/`aquarium_remove_item` (код `locked`) — недавно запущенную рыбу нельзя выловить и пометить |
 | 75 | `75_announcements.sql` | объявления на канал и общие для всех: таблица `announcements`, RLS, Realtime; активность по времени или до отметки «выполнено» админом; тип/серьёзность `type` (info/notice/warning/critical); сообщение при завершении: `completion_message`, `completion_broadcast_all`, `completion_sent_at` |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
@@ -124,6 +125,7 @@
 71_sell_items_batch.sql
 72_command_bundles.sql
 73_aquarium.sql
+76_aquarium_lock.sql
 75_announcements.sql
 ```
 

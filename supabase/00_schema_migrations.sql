@@ -92,7 +92,8 @@ insert into public.migration_order (idx, filename) values
     (73, '71_sell_items_batch.sql'),
     (74, '72_command_bundles.sql'),
     (75, '73_aquarium.sql'),
-    (77, '75_announcements.sql')
+    (76, '75_announcements.sql'),
+    (77, '76_aquarium_lock.sql')
 on conflict (idx) do update set filename = excluded.filename;
 
 -- Шаги, которых больше нет: их содержимое перенесено в более поздние файлы

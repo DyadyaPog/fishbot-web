@@ -526,7 +526,9 @@
             name: String(rawMeta.name || item.name || row.item_id || 'Рыба'),
             rarity: String(rawMeta.rarity || item.rarity || 'common').toLowerCase(),
             weight: Number.isFinite(weight) ? weight : 0,
-            caughtAt: row.created_at || null
+            caughtAt: row.created_at || null,
+            addedAt: row.added_at || null,
+            locked: !!row.added_at && (new Date(row.added_at).getTime() + 12 * 60 * 60 * 1000 > Date.now())
         };
     }
 
@@ -710,7 +712,7 @@
                 .order('stack_group'),
             /* Аквариум — таблица шага 73; её может ещё не быть, канал не ломаем. */
             client.from('aquarium')
-                .select('id,item_id,meta,created_at')
+                .select('id,item_id,meta,created_at,added_at')
                 .eq('channel_id', channelId)
                 .eq('user_id', state.userId)
                 .order('id')
@@ -3076,11 +3078,13 @@
         const name = source === 'aquarium' ? row.name : row.name;
         const action = source === 'aquarium' ? 'remove' : 'add';
         const id = source === 'aquarium' ? row.id : row.id;
+        const locked = source === 'aquarium' && Boolean(row.locked);
         const aria = source === 'aquarium' ? 'Убрать рыбу в сумку' : 'Запустить рыбу в аквариум';
-        return `<li class="aquarium-row aquarium-row-${source}" draggable="true"
+        return `<li class="aquarium-row aquarium-row-${source}${locked ? ' is-locked' : ''}" draggable="${locked ? 'false' : 'true'}"
                 data-aquarium-id="${esc(id)}"
                 data-drag-kind="${action === 'add' ? 'add' : 'remove'}"
                 data-drag-id="${esc(id)}"
+                data-aquarium-locked="${locked ? '1' : '0'}"
                 tabindex="0">
             <img class="aquarium-thumb" src="${esc(fishImageUrl(itemMeta(itemId) || { id: itemId }))}" alt="" loading="lazy" draggable="false">
             <span class="aquarium-row-body">
@@ -3090,7 +3094,10 @@
             <button class="aquarium-row-action" type="button"
                 data-aquarium-action="${action}"
                 data-aquarium-id="${esc(id)}"
-                title="${aria}" aria-label="${aria}" draggable="false">${action === 'add' ? '+' : '×'}</button>
+                title="${locked ? 'Заблокирована на 12 часов после добавления в аквариум' : aria}"
+                aria-label="${locked ? 'Заблокирована на 12 часов' : aria}"
+                ${locked ? 'disabled' : ''}
+                draggable="false">${action === 'add' ? '+' : (locked ? '🔒' : '×')}</button>
         </li>`;
     }
 
@@ -3190,6 +3197,10 @@
             node.addEventListener('dragstart', (event) => {
                 const row = rowFrom(event.target);
                 if (!row) return;
+                if (row.dataset.aquariumLocked === '1' && row.dataset.dragKind === 'remove') {
+                    event.preventDefault();
+                    return;
+                }
                 state.aquariumDrag = {
                     kind: row.dataset.dragKind === 'remove' ? 'remove' : 'add',
                     id: row.dataset.dragId
@@ -3272,7 +3283,7 @@
             if (!action) return;
             event.preventDefault();
             if (action.dataset.aquariumAction === 'add') addAquariumFish(action.dataset.aquariumId);
-            else removeAquariumFish(action.dataset.aquariumId);
+            else if (action.dataset.aquariumLocked !== '1') removeAquariumFish(action.dataset.aquariumId);
         });
 
         list.addEventListener('click', (event) => {
@@ -3383,6 +3394,8 @@
             if (!data || data.ok !== true) {
                 if (data && data.code === 'no_space') {
                     toast(`В инвентаре нет места (лимит ${data.limit || ''}).`);
+                } else if (data && data.code === 'locked') {
+                    toast('Рыба заблокирована на 12 часов после добавления в аквариум.');
                 } else {
                     toast('Эту рыбу не удалось вернуть в сумку.');
                 }
