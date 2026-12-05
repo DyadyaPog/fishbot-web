@@ -5,7 +5,9 @@ select assert_migration('29_fish_collection.sql');
 -- Шаг 29: коллекция рыб в кабинете.
 --
 -- Добавляет путь к картинке в справочник items и в публичную вьюху.
--- Картинки хранятся в репозитории (assets/fish-images), Storage не используется.
+-- Пути относительные (assets/fish-images/... или assets/fish-sprites/...); в коде
+-- кабинета (storageUrl/toStorageUrl) они трансформируются в URL Supabase Storage
+-- (бакеты fish-images-full, fish-sprites, aquarium) с версией imagesVersion.
 --
 -- Запускать в Supabase → SQL Editor после 28_shop_items_modifiers.sql.
 -- Скрипт идемпотентен.

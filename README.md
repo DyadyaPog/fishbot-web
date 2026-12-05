@@ -85,8 +85,9 @@ fishBot-web/
 │   ├── style.css       тёмная тема, карточки, адаптив
 │   ├── version.js      подпись версии из config.js
 │   ├── help.js         поведение страницы справки
-│   ├── fish-images/    облегчённые webp-картинки рыб (в среднем ~8 КБ, до 22 КБ, ~0.8 МБ всего)
-│   └── fish-images-full/ полные webp-картинки (в среднем ~100 КБ, до ~540 КБ, ~9.7 МБ всего)
+│   ├── aquarium/       аквариум: main.js (Phaser-сцена, спрайты через IndexedDB)
+│   ├── fish-images-full/ полные webp-картинки рыб (источник для Supabase Storage)
+│   └── fish-sprites/   спрайты аквариума (источник для Supabase Storage)
 ├── scripts/optimize-images.mjs   пересборка картинок (нужен sharp)
 ├── supabase/           SQL-шаги схемы, RPC и Edge Function twitch-badge
 └── .github/workflows/pages.yml   публикация на GitHub Pages
@@ -151,15 +152,39 @@ fishBot-web/
 
 ## Картинки рыб
 
-- `assets/fish-images/` — облегчённые webp для списков, `assets/fish-images-full/` —
-  полные для карточки рыбы; 94 файла в каждой папке.
-- Имя файла совпадает с id предмета, путь приходит из `items_public.image_path`.
-- Браузер кэширует скачанные картинки в IndexedDB (`FISH_IMAGE_DB`), поэтому лента
-  коллекции не грузит их заново при каждом открытии.
-- `imagesVersion` в `config.js` — версия набора: при обновлении картинок поднимите
-  число, и старый кэш перестанет использоваться.
-- Пересборка: `node scripts/optimize-images.mjs` (зависимость `sharp`,
-  `npm install` внутри `fishBot-web`).
+Картинки хранятся в **Supabase Storage**, а не в репозитории: бакеты
+`fish-images-full` (полные карточки рыб), `fish-sprites` (спрайты аквариума) и
+`aquarium` (фон `aquarium_bg.webp`). Локальная папка `assets/fish-images/` удалена
+и больше не используется — не восстанавливайте её.
+
+- Имя файла совпадает с id предмета; путь приходит из `items_public.image_path`
+  (и `sprite_path`). Относительный путь вида `assets/fish-images/…` трансформируется
+  в storage-URL **в коде** (`storageUrl` в `assets/app.js`, `toStorageUrl` в
+  `assets/aquarium/main.js`), база данных при этом не меняется.
+- Браузер кэширует **все** картинки (рыбы коллекции, миниатюры аквариума, спрайты,
+  фон аквариума) в IndexedDB: база `FishImageCache`, store `images`, ключ — полный
+  URL с `?v=`. При повторной загрузке страницы fetch к Storage не выполняется.
+- `imagesVersion` в `config.js` — версия набора: при обновлении изображений поднимите
+  это число, и старый кэш перестанет использоваться (ключ изменится, старые записи
+  просто останутся неиспользованными).
+- Пересборка локальных файлов: `node scripts/optimize-images.mjs` (зависимость
+  `sharp`, `npm install` внутри `fishBot-web`).
+
+### Как обновлять картинки
+
+1. Обновите исходные изображения в `assets/fish-images-full/` и/или
+   `assets/fish-sprites/` (и `assets/aquarium/aquarium_bg.webp` для фона).
+   При необходимости пересоберите webp: `node scripts/optimize-images.mjs`.
+2. Загрузите изменённые файлы в Supabase Storage в соответствующие бакеты
+   (`fish-images-full`, `fish-sprites`, `aquarium`). Имена файлов должны совпадать
+   с тем, что лежит в `items_public.image_path` / `sprite_path`.
+3. Поднимите `imagesVersion` в `config.js` (и в workflow/deploy — значение
+   инжектится из репозитория). Это сбросит кэш всех браузеров.
+4. Проверьте, что пути в базе не трогали: они всё ещё относительные
+   (`assets/fish-images/…` или `assets/fish-sprites/…`), трансформация происходит
+   только в коде.
+5. При необходимости обновите CSP в `index.html`, если появятся новые домены
+   Storage; текущий `connect-src` разрешает `*.supabase.co` и `blob:`.
 
 ## Запуск
 
@@ -177,13 +202,13 @@ python -m http.server 4173
 
 ```js
 window.FISHBOT_CONFIG = {
-    appVersion: '0.5.0',    // показывается в подписи страницы
+    appVersion: '0.6.0',    // показывается в подписи страницы
     supabaseUrl: '',        // Project URL из Supabase
     supabaseAnonKey: '',    // anon key (публичный, при настроенном RLS)
     twitchBadgeUrl: '',     // адрес Edge Function авторизации бота (публичный)
     botLogin: '',           // ник бота, который показывается в кабинете
     schemaVersion: 9,       // 9 — временные баффы расходников (player_buffs, шаг 63)
-    imagesVersion: 5        // поднимайте при обновлении картинок рыб
+    imagesVersion: 8        // поднимайте при обновлении картинок рыб
 };
 ```
 
@@ -228,9 +253,10 @@ window.FISHBOT_CONFIG = {
 ## Безопасность
 
 - В `index.html` стоит CSP без `'unsafe-inline'` для скриптов: обработчики висят на
-  `data-*`-атрибутах, а не в `onclick`. `connect-src` разрешает только свой домен и
-  `*.supabase.co` (`https` и `wss` для Realtime) — если появится свой домен Supabase,
-  его нужно добавить туда же, иначе запросы заблокирует браузер.
+  `data-*`-атрибутах, а не в `onclick`. `connect-src` разрешает свой домен,
+  `*.supabase.co` (`https` и `wss` для Realtime) и `blob:` (для спрайтов аквариума,
+  которые Phaser читает из IndexedDB через `URL.createObjectURL`). Если появится свой
+  домен Supabase, его нужно добавить туда же, иначе запросы заблокирует браузер.
 - Изменения из кабинета лимитированы в базе (`24_hardening.sql`): 30 операций с
   балансом и 60 операций с инвентарём в минуту, пересчёт шансов — 3 раза в 5 минут.
   Бот работает `service_role` и под лимиты не попадает.
