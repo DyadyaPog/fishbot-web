@@ -1489,6 +1489,58 @@
         imgs.forEach((img) => observer.observe(img));
     }
 
+    function initAquariumImages() {
+        const imgs = document.querySelectorAll('#aquarium-list img.aquarium-thumb[data-src], #aquarium-bag-list img.aquarium-thumb[data-src]');
+        imgs.forEach((img) => {
+            const url = img.getAttribute('data-src');
+            if (!url || img.dataset.loaded) return;
+            img.dataset.loaded = '1';
+            (async () => {
+                let blob = await getCachedImage(url);
+                if (!blob) {
+                    try {
+                        const res = await fetch(url);
+                        if (!res.ok) throw new Error('img');
+                        blob = await res.blob();
+                        setCachedImage(url, blob);
+                    } catch (e) {
+                        showImageFallback(img);
+                        return;
+                    }
+                }
+                const reader = new FileReader();
+                reader.onload = () => {
+                    img.src = reader.result;
+                    img.classList.add('img-loaded');
+                };
+                reader.onerror = () => showImageFallback(img);
+                reader.readAsDataURL(blob);
+            })();
+        });
+    }
+
+    function loadAquariumBg() {
+        const url = storageUrl('aquarium', 'aquarium_bg.webp');
+        (async () => {
+            let blob = await getCachedImage(url);
+            if (!blob) {
+                try {
+                    const res = await fetch(url);
+                    if (!res.ok) throw new Error('bg');
+                    blob = await res.blob();
+                    setCachedImage(url, blob);
+                } catch (e) { return; }
+            }
+            const reader = new FileReader();
+            reader.onload = () => {
+                document.querySelectorAll('.aquarium-stage').forEach((el) => {
+                    el.style.backgroundImage = `url(${reader.result})`;
+                });
+            };
+            reader.readAsDataURL(blob);
+        })();
+    }
+
     // IndexedDB cache for fish images.
     const FISH_IMAGE_DB = 'FishImageCache';
     const FISH_IMAGE_STORE = 'images';
@@ -3105,7 +3157,7 @@
                 data-drag-id="${esc(id)}"
                 data-aquarium-locked="${locked ? '1' : '0'}"
                 tabindex="0">
-            <img class="aquarium-thumb" src="${esc(fishImageUrl(itemMeta(itemId) || { id: itemId }))}" alt="" loading="lazy" draggable="false">
+            <img class="aquarium-thumb" data-src="${esc(fishImageUrl(itemMeta(itemId) || { id: itemId }))}" alt="" loading="lazy" draggable="false">
             <span class="aquarium-row-body">
                 <span class="aquarium-row-name">${esc(name)}</span>
                 <span class="aquarium-row-meta">${rarityMeta.icon} ${esc(RARITY_LABELS[rarity] || rarity)}${meta ? ' · ' + esc(meta) : ''}</span>
@@ -3144,18 +3196,8 @@
                 : '<li class="aquarium-empty-row">В инвентаре нет рыб — поймайте кого-нибудь.</li>';
         }
 
-        const fallbackThumb = (root) => {
-            if (!root) return;
-            root.querySelectorAll('img').forEach((img) => {
-                if (img.dataset.fallback === '1') return;
-                img.dataset.fallback = '1';
-                img.addEventListener('error', () => {
-                    img.src = storageUrl('fish-images-full', 'perch.webp');
-                }, { once: true });
-            });
-        };
-        fallbackThumb(list);
-        fallbackThumb(bagList);
+        initAquariumImages();
+        loadAquariumBg();
 
         if (window.Aquarium) {
             try {

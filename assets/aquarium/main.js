@@ -9,17 +9,77 @@
     'use strict';
 
     const STORAGE_BASE = 'https://early-river-7421.a.tuna.free/storage/v1/object/public';
+    function imagesVersion() {
+        try {
+            const cfg = (typeof window !== 'undefined') ? window.FISHBOT_CONFIG : null;
+            const v = cfg && Number(cfg.imagesVersion);
+            return Number.isFinite(v) && v > 0 ? v : 6;
+        } catch (e) { return 6; }
+    }
     function toStorageUrl(path) {
+        const v = imagesVersion();
         if (!path) return null;
         const s = String(path).trim();
         if (/^https?:\/\//i.test(s)) {
             // Уже полный URL — оставляем как есть (с версией, если её нет).
-            return /\?v=/i.test(s) ? s : `${s}?v=6`;
+            return /\?v=/i.test(s) ? s : `${s}?v=${v}`;
         }
         const m = /(?:^|[\/])fish-sprites[\/]([^\/]+)$/i.exec(s);
-        if (m) return `${STORAGE_BASE}/fish-sprites/${m[1]}?v=6`;
+        if (m) return `${STORAGE_BASE}/fish-sprites/${m[1]}?v=${v}`;
         // Неизвестный относительный путь — не тянем из гита.
         return null;
+    }
+
+    // IndexedDB cache for fish sprites (общий с кабинетом: FishImageCache/images).
+    const FISH_IMAGE_DB = 'FishImageCache';
+    const FISH_IMAGE_STORE = 'images';
+    function openFishImageDB() {
+        return new Promise((resolve) => {
+            if (typeof indexedDB === 'undefined') { resolve(null); return; }
+            const req = indexedDB.open(FISH_IMAGE_DB, 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains(FISH_IMAGE_STORE)) db.createObjectStore(FISH_IMAGE_STORE);
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+        });
+    }
+    async function getCachedImage(url) {
+        try {
+            const db = await openFishImageDB();
+            if (!db) return null;
+            return await new Promise((resolve) => {
+                const tx = db.transaction(FISH_IMAGE_STORE, 'readonly');
+                const store = tx.objectStore(FISH_IMAGE_STORE);
+                const r = store.get(url);
+                r.onsuccess = () => resolve(r.result || null);
+                r.onerror = () => resolve(null);
+            });
+        } catch (e) { return null; }
+    }
+    function setCachedImage(url, blob) {
+        try {
+            openFishImageDB().then((db) => {
+                if (!db) return;
+                const tx = db.transaction(FISH_IMAGE_STORE, 'readwrite');
+                tx.objectStore(FISH_IMAGE_STORE).put(blob, url);
+            });
+        } catch (e) { /* ignore */ }
+    }
+    async function getCachedSpriteUrl(url) {
+        if (!url) return null;
+        let blob = await getCachedImage(url);
+        if (!blob) {
+            try {
+                const res = await fetch(url);
+                if (!res.ok) throw new Error('sprite');
+                blob = await res.blob();
+                setCachedImage(url, blob);
+            } catch (e) { return null; }
+        }
+        try { return URL.createObjectURL(blob); }
+        catch (e) { return url; }
     }
 
     const LIMIT = 10;
@@ -404,28 +464,34 @@
             fish.focusUntil = this.time.now + 1600;
         }
 
-        applyRows(rows) {
+        async applyRows(rows) {
             /* Спрайты рыб грузятся лениво: если текстуры ещё нет, запускаем
                загрузчик и повторяем applyRows после complete. */
-            if (this.pendingRows) return;
+            if (this.pendingRows || this._loadingSprites) return;
+            this._loadingSprites = true;
             const toLoad = [];
-            (rows || []).forEach((row) => {
+            for (const row of (rows || [])) {
                 const itemId = String((row && (row.itemId || row.item_id)) || '');
                 const rawSprite = (row && (row.spritePath || row.sprite_path)) || (itemId ? `fish-sprites/${itemId}.webp` : null);
                 const spritePath = rawSprite ? toStorageUrl(rawSprite) : null;
                 const key = itemId ? `aqua-sprite-${itemId}` : null;
                 if (key && spritePath && !this.textures.exists(key) && !this.failedSprites.has(key)) {
-                    toLoad.push({ key, url: spritePath });
+                    const cachedUrl = await getCachedSpriteUrl(spritePath);
+                    if (cachedUrl) toLoad.push({ key, url: cachedUrl });
                 }
-            });
+            }
             const unique = [...new Map(toLoad.map((item) => [item.key, item])).values()];
+            if (!unique.length) this._loadingSprites = false;
             if (unique.length) {
                 unique.forEach((item) => this.load.image(item.key, item.url));
                 this.pendingRows = rows;
+                const revokeUrls = unique.map((i) => i.url).filter((u) => /^blob:/i.test(u));
                 this.load.on('loaderror', (file) => { this.failedSprites.add(file.key); }, this);
                 this.load.once('complete', () => {
+                    revokeUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) {} });
                     const pending = this.pendingRows;
                     this.pendingRows = null;
+                    this._loadingSprites = false;
                     this.applyRows(pending);
                 });
                 this.load.start();

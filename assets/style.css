@@ -2517,7 +2517,7 @@ body.auth-pending #page-title { visibility: hidden; }
     border-radius: 20px;
     border: 1px solid var(--glass-border);
     background-color: rgba(2, 6, 23, 0.92);
-    background-image: url('https://early-river-7421.a.tuna.free/storage/v1/object/public/aquarium/aquarium_bg.webp');
+    background-image: none;
     background-position: center;
     background-size: cover;
     background-repeat: no-repeat;
