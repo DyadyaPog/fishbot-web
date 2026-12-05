@@ -445,6 +445,22 @@
         });
     }
 
+    function formatTimeLeft(value) {
+        const end = value ? new Date(value) : null;
+        if (!end || Number.isNaN(end.getTime())) return '';
+        const diff = end.getTime() - Date.now();
+        if (diff <= 0) return 'завершается';
+        const minutes = Math.floor(diff / 60000);
+        if (minutes < 1) return 'менее минуты';
+        if (minutes < 60) return `осталось ${minutes} мин`;
+        const hours = Math.floor(minutes / 60);
+        const rem = minutes % 60;
+        if (hours < 24) return rem ? `осталось ${hours} ч ${rem} мин` : `осталось ${hours} ч`;
+        const days = Math.floor(hours / 24);
+        const remH = hours % 24;
+        return remH ? `осталось ${days} д ${remH} ч` : `осталось ${days} д`;
+    }
+
     /* В meta лежит только то, что меняется у экземпляра (прочность, вес, эффекты). */
     /* Только постоянные характеристики. Цену подставляет база (sell_price). */
     function inventoryMetaText(row) {
@@ -2337,13 +2353,16 @@
         node.hidden = false;
         node.innerHTML = rows.map((row) => {
             const scope = row.channel_id == null ? 'Общее объявление' : 'Объявление канала';
+            const endText = row.ends_at ? `Окончание: ${formatDateTime(row.ends_at)}` : 'Без срока';
+            const left = row.ends_at ? formatTimeLeft(row.ends_at) : '';
+            const meta = [scope, endText, left].filter(Boolean).join(' · ');
             return `<div class="notice notice-announcement">
                 <div class="announcement-head">
                     <span class="announcement-icon">📢</span>
                     <div class="announcement-title">${esc(row.title || '')}</div>
                 </div>
                 <div class="announcement-body">${esc(row.body || '')}</div>
-                <div class="announcement-meta">${esc(scope)}</div>
+                <div class="announcement-meta">${esc(meta)}</div>
             </div>`;
         }).join('');
     }
