@@ -1321,15 +1321,34 @@
         trash: 'perch', treasure: 'sturgeon', hidden: 'perch'
     };
 
+    function storageUrl(bucket, file) {
+        const base = (SUPABASE_URL || 'https://early-river-7421.a.tuna.free').replace(/\/+$/, '');
+        return `${base}/storage/v1/object/public/${bucket}/${file}?v=${IMAGES_VERSION}`;
+    }
+
     function fishImageUrl(item) {
         if (!item) return '';
         const demoId = /^fish_(common|uncommon|rare|epic|legendary|mythic|trash|treasure|hidden)_\d+$/i.exec(String(item.id || ''));
+        if (state.demo) {
+            // Демо тянет картинки из Supabase Storage (БАЗА), а не из гита.
+            const name = demoId
+                ? (DEMO_FISH_IMAGES[demoId[1].toLowerCase()] || 'perch')
+                : String(item.id || 'perch');
+            return storageUrl('fish-images-full', `${name}.webp`);
+        }
         let path = item.image_path ? String(item.image_path) : `assets/fish-images/${item.id}.webp`;
         if (demoId) {
             path = `assets/fish-images/${DEMO_FISH_IMAGES[demoId[1].toLowerCase()] || 'perch'}.webp`;
         }
+        // Веб-кабинет тянет картинки только из Supabase Storage (БАЗА), не из гита.
+        const fileMatch = /(?:^|[\/])fish-images[\/]([^\/]+)$/i.exec(path);
+        if (fileMatch) {
+            return storageUrl('fish-images-full', fileMatch[1]);
+        }
         if (!/[\/]/.test(path) && !/^https?:/i.test(path)) {
             path = `assets/fish-images/${path}`;
+            const m2 = /(?:^|[\/])fish-images[\/]([^\/]+)$/i.exec(path);
+            if (m2) return storageUrl('fish-images-full', m2[1]);
         }
         if (/^https?:/i.test(path) || path.startsWith('/')) return path;
         // Общая версия картинок: меняет URL-ключ IndexedDB/HTTP-кэша без переименования файла.
@@ -3131,7 +3150,7 @@
                 if (img.dataset.fallback === '1') return;
                 img.dataset.fallback = '1';
                 img.addEventListener('error', () => {
-                    img.src = `assets/fish-images/perch.webp?v=${IMAGES_VERSION}`;
+                    img.src = storageUrl('fish-images-full', 'perch.webp');
                 }, { once: true });
             });
         };

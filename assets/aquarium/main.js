@@ -8,6 +8,20 @@
 (function () {
     'use strict';
 
+    const STORAGE_BASE = 'https://early-river-7421.a.tuna.free/storage/v1/object/public';
+    function toStorageUrl(path) {
+        if (!path) return null;
+        const s = String(path).trim();
+        if (/^https?:\/\//i.test(s)) {
+            // Уже полный URL — оставляем как есть (с версией, если её нет).
+            return /\?v=/i.test(s) ? s : `${s}?v=6`;
+        }
+        const m = /(?:^|[\/])fish-sprites[\/]([^\/]+)$/i.exec(s);
+        if (m) return `${STORAGE_BASE}/fish-sprites/${m[1]}?v=6`;
+        // Неизвестный относительный путь — не тянем из гита.
+        return null;
+    }
+
     const LIMIT = 10;
     const SEGMENTS = 12;
 
@@ -397,10 +411,11 @@
             const toLoad = [];
             (rows || []).forEach((row) => {
                 const itemId = String((row && (row.itemId || row.item_id)) || '');
-                const spritePath = (row && (row.spritePath || row.sprite_path)) || (itemId ? `assets/fish-sprites/${itemId}.webp` : null);
+                const rawSprite = (row && (row.spritePath || row.sprite_path)) || (itemId ? `fish-sprites/${itemId}.webp` : null);
+                const spritePath = rawSprite ? toStorageUrl(rawSprite) : null;
                 const key = itemId ? `aqua-sprite-${itemId}` : null;
                 if (key && spritePath && !this.textures.exists(key) && !this.failedSprites.has(key)) {
-                    toLoad.push({ key, url: `${spritePath}?v=6` });
+                    toLoad.push({ key, url: spritePath });
                 }
             });
             const unique = [...new Map(toLoad.map((item) => [item.key, item])).values()];
@@ -455,7 +470,8 @@
             const rarity = RARITY_COLORS[row.rarity] ? row.rarity : 'common';
             const textureKey = jelly ? `aqua-jelly-${rarity}` : `aqua-fish-${rarity}`;
             const itemId = String(row.itemId || row.item_id || '');
-            const spritePath = (row && (row.spritePath || row.sprite_path)) || (itemId ? `assets/fish-sprites/${itemId}.webp` : null);
+            const rawSprite = (row && (row.spritePath || row.sprite_path)) || (itemId ? `fish-sprites/${itemId}.webp` : null);
+            const spritePath = rawSprite ? toStorageUrl(rawSprite) : null;
             const spriteKey = itemId ? `aqua-sprite-${itemId}` : null;
             const hasSprite = Boolean(spriteKey && this.textures.exists(spriteKey));
             const webgl = this.game && this.game.renderer && this.game.renderer.type === window.Phaser.WEBGL;
