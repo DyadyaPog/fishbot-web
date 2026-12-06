@@ -28,7 +28,9 @@
     const ITEMS_CACHE_AT_KEY = 'fishbot.items.catalog.at';
     const ITEMS_CACHE_TTL = 60 * 60 * 1000;
     const MAX_CATCHES = 10;
-    const AQUARIUM_LIMIT = 10;
+    /* Запасной предел: демо-режим и база без шага 77. В бою значение
+       приходит из aquarium_capacity (10 + купленные слоты). */
+    const AQUARIUM_LIMIT_DEFAULT = 10;
     const FEEDBACK_MIN_CHARS = 20;
     const FEEDBACK_MAX_CHARS = 500;
     const FEEDBACK_MIN_WORDS = 3;
@@ -266,7 +268,9 @@
         announcementTimer: null,
         /* Перетаскиваемая рыба: { kind: 'add'|'remove', id } или null. */
         aquariumDrag: null,
-        aquariumBusy: false
+        aquariumBusy: false,
+        /* Предел рыб игрока: из aquarium_capacity, иначе 10 (демо/база без шага 77). */
+        aquariumLimit: AQUARIUM_LIMIT_DEFAULT
     };
 
     const TITLES = {
@@ -693,7 +697,7 @@
             toast('Не удалось загрузить справочник предметов');
         }
 
-        const [inventory, catches, chances, buffs, aquarium] = await Promise.all([
+        const [inventory, catches, chances, buffs, aquarium, capacity] = await Promise.all([
             /* Справочник items подгружается отдельно и кэшируется локально,
                поэтому здесь только данные игрока — без join и без дублирования
                метаданных. */
@@ -731,7 +735,9 @@
                 .select('id,item_id,meta,created_at,added_at')
                 .eq('channel_id', channelId)
                 .eq('user_id', state.userId)
-                .order('id')
+                .order('id'),
+            /* Предел рыб задаёт база (шаг 77): та же функция, что у бота. */
+            client.rpc('aquarium_capacity', { p_channel_id: Number(channelId) })
         ]);
 
         const error = inventory.error || catches.error;
@@ -752,6 +758,16 @@
             channel.aquarium = [];
         } else {
             channel.aquarium = (aquarium.data || []).map(mapAquariumRow);
+        }
+
+        if (capacity.error) {
+            console.warn('aquarium_capacity:', capacity.error.message);
+            state.aquariumLimit = AQUARIUM_LIMIT_DEFAULT;
+        } else {
+            const limit = Number(capacity.data);
+            state.aquariumLimit = Number.isFinite(limit) && limit > 0
+                ? limit
+                : AQUARIUM_LIMIT_DEFAULT;
         }
 
         if (chances.error) {
@@ -3146,7 +3162,7 @@
                 caughtAt: new Date(now - (sourceIndex + 8) * 11 * 60000).toISOString()
             });
         });
-        return base.slice(0, AQUARIUM_LIMIT);
+        return base.slice(0, AQUARIUM_LIMIT_DEFAULT);
     }
 
     /* Рыбы, которые можно запустить: только item_type = fish, без мусора
@@ -3201,7 +3217,8 @@
         const channel = currentChannel();
         const rows = (channel && Array.isArray(channel.aquarium)) ? channel.aquarium : [];
         const bag = aquariumBagFish(channel);
-        if (counter) counter.textContent = `${rows.length} / ${AQUARIUM_LIMIT}`;
+        const limit = state.aquariumLimit;
+        if (counter) counter.textContent = `${rows.length} / ${limit}`;
         if (empty) empty.hidden = rows.length > 0 || !channel;
 
         list.innerHTML = rows.map((row) => aquariumRowHtml(row, 'aquarium')).join('');
@@ -3228,7 +3245,7 @@
                         spritePath: (meta && meta.sprite_path) || row.spritePath || row.sprite_path || null
                     };
                 });
-                window.Aquarium.setFish(aquariumRows);
+                window.Aquarium.setFish(aquariumRows, limit);
             } catch (error) {
                 console.warn('aquarium scene:', error);
             }
@@ -3389,8 +3406,9 @@
         const item = (channel.inventory || []).find((entry) => entry.id === String(inventoryId));
         if (!item) return;
         const current = Array.isArray(channel.aquarium) ? channel.aquarium : [];
-        if (current.length >= AQUARIUM_LIMIT) {
-            toast(`В аквариуме уже ${AQUARIUM_LIMIT} рыб — сначала уберите кого-нибудь.`);
+        const limit = state.aquariumLimit;
+        if (current.length >= limit) {
+            toast(`В аквариуме уже ${limit} рыб — сначала уберите кого-нибудь.`);
             return;
         }
 
@@ -3513,6 +3531,7 @@
             aquarium: demoAquariumRows(index)
         }));
 
+        state.aquariumLimit = AQUARIUM_LIMIT_DEFAULT;
         const saved = savedChannel();
         state.channelId = state.channels.some((channel) => channel.id === saved)
             ? saved

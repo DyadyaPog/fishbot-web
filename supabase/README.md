@@ -62,8 +62,10 @@
 | 71 | `71_sell_items_batch.sql` | `sell_items_batch`: `!sell [название]` продаёт все подходящие строки одной транзакцией вместо вызова `sell_item` на каждую |
 | 72 | `72_command_bundles.sql` | `cleanse_artifact_bundle` (ответ очистки сразу содержит обновлённую строку сумки), `admin_adjust_balance` (порог 0 в одной транзакции), `repair_items` (ремонт списка одной транзакцией) и `inventory_view` (сумка с ценами, игрок и баффы одним ответом) — `!очистить`, `!обезжирить`, `!repair` и `!инвентарь` без лишних запросов |
 | 73 | `73_aquarium.sql` | аквариум канала: таблица `aquarium` (до 10 рыб, каждая рыба — своя строка без `quantity`, тип поведения лежит в `meta.fish_type`) и RPC `aquarium_add`/`aquarium_remove`/`aquarium_list` (бот) плюс `aquarium_add_item`/`aquarium_remove_item` (кабинет, по `auth.uid()`) — рыба переезжает из сумки и обратно одной транзакцией |
-| 76 | `76_aquarium_lock.sql` | 12-часовой кулдаун на рыбу в аквариуме: колонка `added_at`, проверка в `aquarium_remove`/`aquarium_remove_item` (код `locked`) — недавно запущенную рыбу нельзя выловить и пометить |
 | 75 | `75_announcements.sql` | объявления на канал и общие для всех: таблица `announcements`, RLS, Realtime; активность по времени или до отметки «выполнено» админом; тип/серьёзность `type` (info/notice/warning/critical); сообщение при завершении: `completion_message`, `completion_broadcast_all`, `completion_sent_at` |
+| 76 | `76_aquarium_lock.sql` | 12-часовой кулдаун на рыбу в аквариуме: колонка `added_at`, проверка в `aquarium_remove`/`aquarium_remove_item` (код `locked`) — недавно запущенную рыбу нельзя выловить и пометить |
+| 77 | `77_aquarium_limit.sql` | предел рыб на игрока: колонка `players.aquarium_extra_slots` (купленные слоты, покупка — позже) и базовые 10 в функции `aquarium_limit`; `aquarium_add` больше не принимает лимит аргументом, `aquarium_add_item` берёт его из базы, кабинет получает число через `aquarium_capacity` |
+| 78 | `78_unique_occupancy.sql` | занятость уникальных рыб канала — в том же ответе `fish_prepare` (`unique_occupied`): проверяются `inventory` и `aquarium` по списку id из конфига бота, второго запроса `hasInventoryItem` на заброс больше нет |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -125,8 +127,10 @@
 71_sell_items_batch.sql
 72_command_bundles.sql
 73_aquarium.sql
-76_aquarium_lock.sql
 75_announcements.sql
+76_aquarium_lock.sql
+77_aquarium_limit.sql
+78_unique_occupancy.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен
@@ -161,14 +165,15 @@
 `65_sell_all_loot`, `66_decrease_durability_amount`, `67_cast_pipeline`,
 `68_sell_all_loot_counters`, `69_sell_all_loot_instance_unique`,
 `70_query_bundles`, `71_sell_items_batch`, `72_command_bundles` и `73_aquarium`;
-следующий новый шаг берёт `idx` 76.
+дальше идут `75_announcements`, `76_aquarium_lock`, `77_aquarium_limit` и
+`78_unique_occupancy`. Следующий новый шаг берёт `idx` 80.
 
 ## Три ситуации
 
-**Новая (пустая) база.** `00` → `01…67` по порядку. `00b` не нужен.
+**Новая (пустая) база.** `00` → `01…77` по порядку. `00b` не нужен.
 
 **Решили начать с нуля.** Сначала `00_reset_db.sql` — он удаляет схему `public`
-со всем содержимым и возвращает ей права Supabase, потом `00` → `01…67`.
+со всем содержимым и возвращает ей права Supabase, потом `00` → `01…77`.
 Так база гарантированно соответствует файлам, без сверки того, что уже применено.
 Данные пропадут; аккаунты Supabase Auth (схема `auth`) остаются, но связка
 `accounts` (Twitch ID ↔ auth) создастся заново и её нужно будет заполнить входом в кабинет.
@@ -196,6 +201,13 @@ with checks(name, ok) as (values
     ('таблица channels',                  to_regclass('public.channels') is not null),
     ('таблица accounts',                  to_regclass('public.accounts') is not null),
     ('таблица players',                   to_regclass('public.players') is not null),
+    ('колонка players.aquarium_extra_slots', exists (
+        select 1
+        from information_schema.columns
+        where table_schema = 'public'
+          and table_name = 'players'
+          and column_name = 'aquarium_extra_slots'
+    )),
     ('таблица inventory',                 to_regclass('public.inventory') is not null),
     ('таблица aquarium',                  to_regclass('public.aquarium') is not null),
     ('таблица player_catch_history',      to_regclass('public.player_catch_history') is not null),
@@ -211,6 +223,8 @@ with checks(name, ok) as (values
     ('функция increment_stats(...)',      to_regprocedure('public.increment_stats(bigint,bigint,integer,integer)') is not null),
     ('функция add_item_to_inventory(...)', to_regprocedure('public.add_item_to_inventory(bigint,bigint,text,public.item_kind,integer,jsonb,text,boolean,boolean)') is not null),
     ('функция decrease_durability(...)',  to_regprocedure('public.decrease_durability(bigint,bigint,boolean,text,integer)') is not null),
+    ('функция aquarium_limit(...)',       to_regprocedure('public.aquarium_limit(bigint,bigint)') is not null),
+    ('функция aquarium_capacity(...)',    to_regprocedure('public.aquarium_capacity(bigint)') is not null),
     ('cleanup_catches(integer)',          to_regprocedure('public.cleanup_catches(integer)') is not null),
     ('cleanup_events(integer)',           to_regprocedure('public.cleanup_events(integer)') is not null),
     ('cleanup_processed_message_actions(integer)', to_regprocedure('public.cleanup_processed_message_actions(integer)') is not null),

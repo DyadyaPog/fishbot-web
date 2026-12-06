@@ -82,7 +82,8 @@
         catch (e) { return url; }
     }
 
-    const LIMIT = 10;
+    /* Защитный потолок сцены: реальный предел приходит из базы через setFish. */
+    const MAX_FISH = 100;
     const SEGMENTS = 12;
 
     const RARITY_COLORS = {
@@ -160,6 +161,7 @@
     const state = {
         mode: 'background',
         rows: [],
+        limit: MAX_FISH,
         highlightId: null,
         onHover: null
     };
@@ -291,8 +293,12 @@
 
     const api = {
         available: Boolean(window.Phaser),
-        setFish(rows) {
-            const list = (Array.isArray(rows) ? rows : []).slice(0, LIMIT).map(normalizeRow);
+        setFish(rows, limit) {
+            const value = Number(limit);
+            state.limit = Number.isFinite(value) && value > 0
+                ? Math.min(MAX_FISH, Math.floor(value))
+                : MAX_FISH;
+            const list = (Array.isArray(rows) ? rows : []).slice(0, state.limit).map(normalizeRow);
             state.rows = list;
             if (!list.length) {
                 if (scene) scene.applyRows([]);
