@@ -1,8 +1,45 @@
 # SQL-шаги базы
 
-Все файлы выполняются вручную в **Supabase → SQL Editor**, по одному, сверху вниз.
-Каждый шаг начинается с `assert_migration(...)` и заканчивается `register_migration(...)`:
+Все файлы можно применять вручную в **Supabase → SQL Editor**, по одному, сверху
+вниз, или одной командой через runner. Каждый шаг начинается с
+`assert_migration(...)` и заканчивается `register_migration(...)`:
 повторный запуск применённого файла падает с сообщением, а не откатывает новые функции.
+
+## Автоматический прогон
+
+```bash
+cd fishBot-web
+node scripts/migrate.mjs --status           # что применено, что ждёт
+node scripts/migrate.mjs                    # применить неприменённые шаги
+node scripts/migrate.mjs --dry              # только показать список
+```
+
+`package.json` в этом проекте в `.gitignore` (сборки нет), поэтому скрипты
+запускаются файлом, а не через `npm run`. Для runner нужен пакет `postgres`:
+`npm install postgres`.
+
+Скрипт `scripts/migrate.mjs` берёт `DATABASE_URL` из окружения или из `.env`
+бота, сначала повторно выполняет `00_schema_migrations.sql` (он освежает
+`migration_order`), затем применяет остальные шаги по `idx` и после них — все
+`supabase/rpc/*.sql`. Файл, которого нет в `migration_order`, скрипт остановит:
+сначала добавьте строку в `00_schema_migrations.sql`. Чеклист ниже остаётся для
+ручного SQL Editor.
+
+Локальная база сейчас — Supabase в Docker (`supabase start`): PostgreSQL 17 на
+`127.0.0.1:5432`/`6543`, Studio — `http://127.0.0.1:54323`. Read-only проверка без
+записи — `cd fishBot && npm run db:check` (миграции, ключевые RPC, RLS; секреты не
+печатает). Даже режим `--status`
+перечитывает `00_schema_migrations.sql` и обновляет `migration_order`, поэтому для
+проверки без записи смотрите `schema_migrations` и `migration_order` обычными
+`SELECT` в Studio.
+
+## Тела функций: `supabase/rpc/`
+
+Номерной шаг нужен только для DDL: таблицы, колонки, индексы, гранты, RLS.
+Тела SQL-функций держим в `supabase/rpc/*.sql` и применяем повторно
+(`create or replace`): правка `buy_item` или `sell_all_loot` больше не требует
+нового номера. Правило «применённый файл не переписываем» остаётся для шагов
+`NN_*.sql`; функции же перечитываются из `rpc/` при каждом `db:migrate`.
 
 ## Порядок
 

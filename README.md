@@ -25,8 +25,12 @@ Twitch: зритель видит свой баланс, уровень и ул�
 
 ## Как устроен
 
-- Чистая статика без сборки и без сервера: `index.html`, `help.html`, `config.js`,
-  `assets/app.js`, `assets/style.css`, `assets/version.js`, `assets/help.js`.
+- Чистая статика без сборки: `index.html`, `help.html`, `config.js`,
+  `assets/app.js` (точка входа модулей), `assets/modules/` (ядро и вкладки),
+  `assets/style.css`, `assets/version.js`, `assets/help.js`.
+- ES-модули браузер не загружает через `file://`, поэтому локально страницу
+  открывайте через любой статический сервер: `python -m http.server 8000`
+  (на хостинге это обычные файлы, никакой сборки не нужно).
 - `@supabase/supabase-js` версии 2.119.0 подключён с CDN с зафиксированным
   `integrity`; при обновлении версии пересчитайте хеш.
 - Канал не задаётся в `config.js`: после входа страница получает список каналов
@@ -77,11 +81,13 @@ Twitch: зритель видит свой баланс, уровень и ул�
 
 ```text
 fishBot-web/
-├── index.html          кабинет (8 вкладок, CSP, подключение supabase-js)
+├── index.html          кабинет (9 вкладок, CSP, подключение supabase-js)
 ├── help.html           страница справки по командам и предметам
 ├── config.js           публичная конфигурация страницы
 ├── assets/
-│   ├── app.js          вся логика кабинета (данные, вкладки, покупки, продажа)
+│   ├── app.js          точка входа: <script type="module">, импортирует core
+│   ├── modules/core.js ядро: конфиг, состояние, авторизация, данные, навигация
+│   ├── modules/tabs/   вкладки: profile, inventory, shop, aquarium, bot, …
 │   ├── style.css       тёмная тема, карточки, адаптив
 │   ├── version.js      подпись версии из config.js
 │   ├── help.js         поведение страницы справки
@@ -159,7 +165,7 @@ fishBot-web/
 
 - Имя файла совпадает с id предмета; путь приходит из `items_public.image_path`
   (и `sprite_path`). Относительный путь вида `assets/fish-images/…` трансформируется
-  в storage-URL **в коде** (`storageUrl` в `assets/app.js`, `toStorageUrl` в
+  в storage-URL **в коде** (`storageUrl` в `assets/modules/core.js`, `toStorageUrl` в
   `assets/aquarium/main.js`), база данных при этом не меняется.
 - Браузер кэширует **все** картинки (рыбы коллекции, миниатюры аквариума, спрайты,
   фон аквариума) в IndexedDB: база `FishImageCache`, store `images`, ключ — полный
@@ -167,7 +173,7 @@ fishBot-web/
 - `imagesVersion` в `config.js` — версия набора: при обновлении изображений поднимите
   это число, и старый кэш перестанет использоваться (ключ изменится, старые записи
   просто останутся неиспользованными).
-- Пересборка локальных файлов: `node scripts/optimize-images.mjs` (зависимость
+- Пересборка локальных файлов: `node scripts/optimize-images.mjs [--help]` (зависимость
   `sharp`, `npm install` внутри `fishBot-web`).
 
 ### Как обновлять картинки
@@ -184,7 +190,8 @@ fishBot-web/
    (`assets/fish-images/…` или `assets/fish-sprites/…`), трансформация происходит
    только в коде.
 5. При необходимости обновите CSP в `index.html`, если появятся новые домены
-   Storage; текущий `connect-src` разрешает `*.supabase.co` и `blob:`.
+   Storage; текущий `connect-src` разрешает домен проекта (`early-river-7421.a.tuna.free`,
+   `https` и `wss`) и `blob:`.
 
 ## Запуск
 
@@ -193,8 +200,31 @@ python -m http.server 4173
 ```
 
 Открыть `http://localhost:4173/`. Открывать `index.html` файлом нельзя: браузер не
-подгрузит `config.js` и `assets/*`, а Supabase не примет `file://` в качестве адреса
-возврата.
+подгрузит ES-модули и `config.js` через `file://`, а Supabase не примет `file://` в
+качестве адреса возврата.
+
+## Скрипты
+
+Все команды запускаются из `fishBot-web/`:
+
+| Команда | Что делает | Пишет |
+| :--- | :--- | :--- |
+| `node scripts/check-docs.mjs [--help]` | Проверяет, что раздел «Скрипты» перечисляет все `scripts/*.mjs`, а таблица миграций — все SQL-файлы в правильном порядке. Код 1 при расхождении. | Ничего |
+| `node scripts/check-contract.mjs [--help]` | Проверяет контракт без браузера и базы: каждый `rpc('x')`/`.from('y')` из `assets/app.js` и `assets/modules/**` есть в `supabase/*.sql`, все SQL-файлы перечислены в `supabase/README.md`, в `config.js` числовой `schemaVersion`, `assets/contract.js` на месте и (по заголовку) не правился руками. Код 1 при ошибке. | Ничего |
+| `node scripts/migrate.mjs --status` | Показывает, сколько шагов применено и сколько ждёт (без списка имён; предупреждает о файлах из `migration_order`, которых нет на диске). Берёт `DATABASE_URL` из окружения или `.env` (бота либо кабинета). | Выполняет `00_schema_migrations.sql`: создаёт/обновляет таблицы учёта и функции, отмечает шаг 00 |
+| `node scripts/migrate.mjs --dry` | Печатает имена ожидающих шагов, а если они есть — и `rpc/*.sql`, которые будут применены. | Выполняет `00_schema_migrations.sql` (как `--status`); сами шаги и RPC не применяет |
+| `node scripts/migrate.mjs [--help]` | Применяет неприменённые шаги `NN_*.sql` по порядку; если они были, затем перечитывает `supabase/rpc/*.sql`. При нуле ожидающих шагов выходит сразу после `00_schema_migrations.sql` и RPC не трогает. | **Пишет в БД** |
+| `node scripts/optimize-images.mjs` | Пересобирает `.webp` из `assets/fish-images-full/` в `assets/fish-images/` (нужен `sharp`: `npm install sharp`); другие расширения пропускает. | Создаёт/перезаписывает файлы картинок |
+
+Если в рабочей копии есть `package.json` (он в `.gitignore`), доступны короткие
+алиасы: `npm run check` (синтаксис `app.js`/`help.js`/`version.js`/`config.js` +
+`check-contract` и `check-docs`), `npm run db:status`, `npm run db:migrate`,
+`npm run db:migrate -- --dry`, `npm run images:optimize`. В свежем клоне надёжнее
+вызывать скрипты напрямую через `node`.
+
+Полностью без записи в базу проверяет только `npm run db:check` в `fishBot/`.
+`--status` и `--dry` в `migrate.mjs` не read-only: перед проверкой скрипт
+перечитывает `00_schema_migrations.sql`.
 
 ## Настройка
 
@@ -253,10 +283,11 @@ window.FISHBOT_CONFIG = {
 ## Безопасность
 
 - В `index.html` стоит CSP без `'unsafe-inline'` для скриптов: обработчики висят на
-  `data-*`-атрибутах, а не в `onclick`. `connect-src` разрешает свой домен,
-  `*.supabase.co` (`https` и `wss` для Realtime) и `blob:` (для спрайтов аквариума,
-  которые Phaser читает из IndexedDB через `URL.createObjectURL`). Если появится свой
-  домен Supabase, его нужно добавить туда же, иначе запросы заблокирует браузер.
+  `data-*`-атрибутах, а не в `onclick`. `connect-src` разрешает свой домен, домен
+  проекта Supabase (`early-river-7421.a.tuna.free`, `https` и `wss` для Realtime) и
+  `blob:` (для спрайтов аквариума, которые Phaser читает из IndexedDB через
+  `URL.createObjectURL`). При смене проекта Supabase домен нужно заменить в CSP,
+  иначе запросы заблокирует браузер.
 - Изменения из кабинета лимитированы в базе (`24_hardening.sql`): 30 операций с
   балансом и 60 операций с инвентарём в минуту, пересчёт шансов — 3 раза в 5 минут.
   Бот работает `service_role` и под лимиты не попадает.
@@ -284,7 +315,7 @@ README, `scratchpad/` и `supabase/` на Pages не публикуются.
 - При изменении схемы сначала применяйте SQL-шаги, потом публикуйте страницу:
   новая вкладка не должна запрашивать колонки, которых ещё нет.
 - Страница не выполняет игровых правил: если число не совпадает с чатом, смотрите
-  RPC и `fishBot/src/config/*.json`, а не `app.js`.
+  RPC и `fishBot/src/config/*.json`, а не в коде кабинета.
 
 ## Лицензия
 

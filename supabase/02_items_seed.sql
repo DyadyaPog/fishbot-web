@@ -3,10 +3,8 @@
 --
 -- Сгенерировано из конфигов бота fishBot/src/config/:
 --   loot-table.json, fishing-equipment.json, artifacts.json, consumables.json.
--- Записей: 177 (без пустых забросов).
---
--- Запускать после 01_items.sql. Шаг повторяемый: каждый запуск обновляет
--- name/rarity/price/kind/description/level_required/max_uses и модификаторы.
+-- Записей: 215 (без пустых забросов).
+-- Запускать после 01_items.sql. Повторный запуск обновляет name/rarity/price/kind/description/level_required/max_uses.
 -- ============================================================================
 
 select assert_migration('02_items_seed.sql', true);
@@ -100,6 +98,7 @@ insert into items (id, name, rarity, price, kind, description, level_required, m
     ('epoch_fish', 'Рыба Эпох', 'mythic', 2049, 'fish', 'Она меняет свой облик, словно отражая разные геологические эпохи.', 1, null, '{}'::jsonb, '{}'::jsonb),
     ('poseidon_messenger', 'Вестник Посейдона', 'mythic', 1958, 'fish', 'Рыба, чей блеск напоминает жидкое золото и морскую пену.', 1, null, '{}'::jsonb, '{}'::jsonb),
     ('ocean_heart', 'Сердце Океана', 'mythic', 2246, 'fish', 'Её пульсация синхронизирована с приливами и отливами всей планеты.', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('iuy', 'Тень Последнего Заброса', 'hidden', 7500, 'fish', 'Говорят, её можно поймать лишь один раз. И только если очень повезёт.', 1, null, '{}'::jsonb, '{}'::jsonb),
     ('old_can', 'Ржавая банка', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('boot', 'Старый ботинок', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('plastic_bottle', 'Пластиковая бутылка', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
@@ -115,6 +114,36 @@ insert into items (id, name, rarity, price, kind, description, level_required, m
     ('can_crushed', 'Смятая банка', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('plastic_cup', 'Пластиковый стакан', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('broken_glasses', 'Разбитые очки', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('rusty_bucket', 'Дырявое ведро', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('shopping_cart', 'Тележка из супермаркета', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('single_glove', 'Одна перчатка', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('keyboard', 'Клавиатура', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('traffic_cone', 'Дорожный конус', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('license_plate', 'Номерной знак', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('porcelain_cup', 'Фарфоровая чашка', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('doll_head', 'Голова куклы', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('gas_mask', 'Противогаз', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('tangled_line', 'Клубок чужой лески', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('small_anchor', 'Ржавый якорь', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('tea_kettle', 'Электрический чайник', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('brick', 'Кирпич', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('sunglasses', 'Тёмные очки', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('dentures', 'Вставная челюсть', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('mailbox', 'Почтовый ящик', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('mop', 'Швабра', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('pipe_cut', 'Обрезок трубы', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('alarm_clock', 'Механический будильник', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('crab_trap', 'Брошенная раколовка', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('old_sneaker', 'Кроссовок', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('rusty_nail', 'Гвоздь-сотка', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('foam_buoy', 'Пенопластовый поплавок', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('flip_flop', 'Резиновый шлёпанец', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('valve_wheel', 'Маховик от вентиля', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('bike_frame', 'Рама от велосипеда', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('thermos', 'Термос', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('styrofoam', 'Кусок пенопласта', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('toy_boat', 'Пластиковый кораблик', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('paint_can', 'Банка из-под краски', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('old_coin', 'Древняя монета', 'common', 30, 'treasure', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('lost_diary', 'Затерянный дневник', 'common', 33, 'treasure', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('silver_ring', 'Серебряное кольцо', 'common', 36, 'treasure', null, 1, null, '{}'::jsonb, '{}'::jsonb),
@@ -135,6 +164,7 @@ insert into items (id, name, rarity, price, kind, description, level_required, m
     ('ancient_relic', 'Древняя реликвия', 'legendary', 2132, 'treasure', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('gold_bar', 'Золотой слиток', 'legendary', 3068, 'treasure', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('titanic_artifact', 'Артефакт с «Титаника»', 'mythic', 9000, 'treasure', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('fake_mythic_artifact', '"Настоящий" артефакт бездны', 'mythic', 5001, 'treasure', 'Настоящий или нет, кто знает', 1, null, '{}'::jsonb, '{}'::jsonb),
     ('rod_starter', 'Сломанная ветка', 'starter', 0, 'rod', null, 1, -1, '{"fish":1,"trash":1,"treasure":1,"empty":1}'::jsonb, '{"common":1,"uncommon":1,"rare":1,"epic":1,"legendary":1,"mythic":1}'::jsonb),
     ('rod_common', 'Бамбуковая удочка', 'common', 900, 'rod', null, 1, 900, '{"fish":1.05,"treasure":1.08,"trash":0.96,"empty":0.96}'::jsonb, '{"common":1,"uncommon":1.01,"rare":1.02,"epic":1.03,"legendary":1.04,"mythic":1.05}'::jsonb),
     ('rod_uncommon', 'Карбоновая удочка', 'uncommon', 3600, 'rod', null, 8, 1400, '{"fish":1.13,"treasure":1.22,"trash":0.9,"empty":0.91}'::jsonb, '{"common":0.98,"uncommon":1.03,"rare":1.06,"epic":1.1,"legendary":1.13,"mythic":1.16}'::jsonb),
@@ -188,7 +218,13 @@ insert into items (id, name, rarity, price, kind, description, level_required, m
     ('art_fate_sock', 'Носок Судьбы', 'mythic', 400000, 'artifact', 'Второй носок из пары. Второй карман в инвентаре и золото — но удача всё ещё пропала, и забросы медленнее.', 50, null, '{}'::jsonb, '{}'::jsonb),
     ('art_world_anchor', 'Якорь мира', 'mythic', 400000, 'artifact', 'Держит на месте целый залив. Сокровища собираются сами, но вместе с ними — пустота и расходы.', 50, null, '{}'::jsonb, '{}'::jsonb),
     ('art_star_scale', 'Звёздная чешуя', 'mythic', 400000, 'artifact', 'Упала с неба в воду. Обычно только мешает ловить, но в редкий момент притягивает мифическую рыбу.', 50, null, '{}'::jsonb, '{}'::jsonb),
-    ('scroll_of_cleansing', 'Свиток очищения', 'rare', 0, 'consumable', 'Сжигает проклятие артефакта и заново роллит его обычные эффекты. Очень редкая находка.', 1, null, '{}'::jsonb, '{}'::jsonb)
+    ('scroll_of_cleansing', 'Свиток очищения', 'rare', 0, 'consumable', 'Сжигает проклятие артефакта и заново роллит его обычные эффекты', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('tonic_bite', 'Настойка клёва', 'uncommon', 0, 'consumable', 'На 25 минут рыба клюёт заметно чаще, а пустых забросов меньше', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('incense_treasure', 'Благовоние кладоискателя', 'rare', 0, 'consumable', 'На 25 минут сокровища попадаются чаще и редкие находки тоже чаще', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('gold_dust', 'Золотая пыль', 'rare', 0, 'consumable', 'На 25 минут каждый заброс приносит дополнительное золото', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('beer', 'Пиво', 'uncommon', 0, 'consumable', 'На 20 минут опыт за улов растёт в полтора раза', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('spirit_feast', 'Пиршество духов', 'epic', 0, 'consumable', 'На 30 минут даёт и золото за заброс, и прибавку к опыту', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('poseidon_gift', 'Дар Посейдона', 'legendary', 0, 'consumable', 'На 12 минут легендарная и мифическая рыба попадается заметно чаще', 1, null, '{}'::jsonb, '{}'::jsonb)
 on conflict (id) do update set
     name        = excluded.name,
     rarity      = excluded.rarity,

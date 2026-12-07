@@ -21,6 +21,13 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = join(__dirname, '..');
+
+if (process.argv.includes('--help') || process.argv.includes('-h')) {
+    console.log('Использование: node scripts/optimize-images.mjs');
+    console.log('Пересобирает .webp из assets/fish-images-full в assets/fish-images.');
+    process.exit(0);
+}
+
 const SRC_DIR = join(ROOT, 'assets', 'fish-images-full');
 const OUT_DIR = join(ROOT, 'assets', 'fish-images');
 

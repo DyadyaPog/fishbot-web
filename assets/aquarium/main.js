@@ -184,6 +184,8 @@
             name: String((row && row.name) || itemId || 'Рыба'),
             rarity,
             weight: Number(row && row.weight) || 0,
+            minWeight: Number(row && (row.minWeight || row.min_weight)) || 0,
+            maxWeight: Number(row && (row.maxWeight || row.max_weight)) || 0,
             caughtAt: (row && (row.caughtAt || row.created_at)) || null
         };
     }
@@ -201,6 +203,19 @@
         if (row.rarity === 'mythic' || row.rarity === 'legendary') return 'ambush';
         if (row.rarity === 'common') return 'midwater';
         return 'midwater';
+    }
+
+    function weightRatio(row) {
+        const weight = Math.max(0, Number(row && row.weight) || 0);
+        const minWeight = Math.max(0, Number(row && (row.minWeight || row.min_weight)) || 0);
+        const maxWeight = Math.max(0, Number(row && (row.maxWeight || row.max_weight)) || 0);
+        if (maxWeight > minWeight) {
+            return Math.max(0, Math.min(1, (weight - minWeight) / (maxWeight - minWeight)));
+        }
+        if (maxWeight > 0) return Math.max(0, Math.min(1, weight / maxWeight));
+        // Без диапазона вида — оцениваем вес относительно 3 кг,
+        // чтобы различия в весе всё равно были заметны.
+        return Math.max(0, Math.min(1, weight / 5000));
     }
 
     function fishLength(row) {
@@ -239,6 +254,22 @@
         }
     }
 
+    function applyFpsLimit(mode) {
+        if (!game || !game.loop) return;
+        const stage = (mode == null ? state.mode : mode) === 'stage';
+        const limit = stage ? 90 : 60;
+        if (game.loop.raf) game.loop.raf.destroy();
+        game.loop.stop();
+        window.Phaser.Core.TimeStep.call(game.loop, game, {
+            limit,
+            target: limit,
+            min: 5,
+            forceSetTimeOut: false,
+            deltaHistory: 10
+        });
+        game.loop.start(game.step.bind(game));
+    }
+
     function ensureGame() {
         ensureStageCanvas();
         if (game || !canvas || !window.Phaser) return;
@@ -270,6 +301,13 @@
                     autoCenter: window.Phaser.Scale.NO_CENTER,
                     zoom: 1 / dpr
                 },
+                fps: {
+                    limit: state.mode === 'stage' ? 90 : 60,
+                    target: state.mode === 'stage' ? 90 : 60,
+                    min: 5,
+                    forceSetTimeOut: false,
+                    deltaHistory: 10
+                },
                 render: {
                     antialias: true,
                     antialiasGL: true,
@@ -283,6 +321,7 @@
             game = null;
         }
         if (game) requestAnimationFrame(resizeGameToHost);
+        applyFpsLimit(state.mode);
     }
 
     function applyModeToScene() {
@@ -437,6 +476,7 @@
         setMode(mode) {
             this.mode = mode === 'stage' ? 'stage' : 'background';
             this.interactive = this.mode === 'stage';
+            applyFpsLimit(this.mode);
             this.fish.forEach((fish) => {
                 if (!fish.zone) return;
                 if (this.interactive) fish.zone.setInteractive({ useHandCursor: true });
@@ -530,9 +570,9 @@
         }
 
         createFish(row) {
-            /* На 2K-мониторе прежний размер читался как мелкая рыбёшка:
-               увеличиваем всех целиком, сохраняя разброс размеров. */
-            const L = fishLength(row) * 1.35 * (0.82 + Math.random() * 0.36);
+            /* Размер зависит от веса: чем тяжелее рыба и чем ближе её вес к
+               максимальному для вида, тем больше L.*/
+            const L = fishLength(row) * 0.8 * (0.7 + 1.0 * weightRatio(row));
             const jelly = inferProfile(row) === 'jelly';
             const radius = jelly ? L * 0.2 : L * 0.15;
             const profile = PROFILES[inferProfile(row)];

@@ -1,0 +1,824 @@
+// Вкладка «Инвентарь, артефакты и экипировка»: разметка, действия и обработчики.
+// Модуль без сборки: получает общий app из core и возвращает свои функции.
+
+export function createInventoryTab(app) {
+    const { SUPABASE_READY, client, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, ITEM_TYPES, state, el, esc, plural, currentChannel, currentInventory, itemMeta, toast, formatMoney, mapInventoryRow, attachSellPrices } = app;
+    const renderProfile = (...args) => app.renderProfile(...args);
+
+    /* Активные баффы расходников. Данные — player_buffs, время считаем
+       по ends_at в браузере; активирует баффы только бот в чате. */
+    function buffRemaining(endsAt) {
+        const end = endsAt ? new Date(endsAt).getTime() : 0;
+        const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+        if (left >= 60) {
+            const minutes = Math.floor(left / 60);
+            const seconds = left % 60;
+            return seconds ? `${minutes} мин ${seconds} с` : `${minutes} мин`;
+        }
+        return `${left} с`;
+    }
+
+    function renderBuffs() {
+        const host = el('buffs-panel');
+        if (!host) return;
+
+        const channel = currentChannel();
+        const buffs = (channel && Array.isArray(channel.buffs) ? channel.buffs : [])
+            .filter((buff) => buff && new Date(buff.ends_at).getTime() > Date.now());
+
+        const header = `
+            <div class="panel-header">
+                <div class="panel-title-group">
+                    <div class="panel-title"><span class="panel-icon">⏳</span> Активные баффы</div>
+                    <span class="chances-caption">включаются в чате: !использовать</span>
+                </div>
+            </div>
+        `;
+
+        if (!buffs.length) {
+            host.innerHTML = `
+                <div class="dashboard-panel">
+                    ${header}
+                    <div class="chances-body">
+                        <div class="empty-state">Активных баффов нет</div>
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
+        const rows = buffs.map((buff) => {
+            const effects = Array.isArray(buff.effects) ? buff.effects : [];
+            const chips = effects
+                .map((effect) => `<span class="inv-effect-chip">${esc(formatArtifactEffect(effect))}</span>`)
+                .join('');
+            return `
+                <div class="buff-row">
+                    <span class="buff-name">${esc(buff.buff_name || buff.item_id || '')}</span>
+                    <span class="buff-effects">${chips}</span>
+                    <span class="buff-remaining">${esc(buffRemaining(buff.ends_at))}</span>
+                </div>
+            `;
+        }).join('');
+
+        host.innerHTML = `
+            <div class="dashboard-panel">
+                ${header}
+                <div class="chances-body">${rows}</div>
+            </div>
+        `;
+    }
+
+    /* Остатки обновляем, только пока вкладка видима. */
+    setInterval(() => {
+        if (!document.hidden) renderBuffs();
+    }, 30000);
+
+    function renderLoadout() {
+        const slots = ['ROD', 'LINE', 'HOOK', 'BAIT'];
+        const inventory = currentInventory();
+
+        const loadoutGrid = el('loadout-grid');
+        if (loadoutGrid) {
+            const equipmentItems = inventory.filter((item) => ITEM_TYPES[item.item_type] && ITEM_TYPES[item.item_type].equippable);
+            loadoutGrid.innerHTML = equipmentItems.map(renderItemCard).join('');
+        }
+
+        renderBuffs();
+        renderChances();
+
+        el('slot-grid').innerHTML = slots.map((type) => {
+            const meta = ITEM_TYPES[type];
+            const item = inventory.find((entry) => entry.item_type === type && entry.is_equipped);
+            const rarity = item ? (RARITY[item.rarity] || RARITY.empty) : null;
+
+            if (!item) {
+                return `
+                    <div class="slot-card">
+                        <div class="slot-type">${meta.icon} ${meta.label}</div>
+                        <div class="slot-name">Пусто</div>
+                    </div>
+                `;
+            }
+
+            return `
+                <div class="slot-card filled">
+                    <div class="slot-type">${meta.icon} ${meta.label}</div>
+                    <div class="slot-name">${esc(item.name)}</div>
+                    <div class="slot-rarity" style="color:${rarity.color}">${esc(RARITY_LABELS[item.rarity] || item.rarity)}</div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    /* Шансы улова. Проценты приходят из player_chances: их считает бот
+       (!шансы) с учётом экипировки, артефактов и ручных настроек канала,
+       поэтому кабинет ничего не пересчитывает и не расходится с чатом. */
+    function chancePercent(value) {
+        const number = parseFloat(String(value == null ? '' : value).replace(/%/g, '').replace(/,/g, '.'));
+        return Number.isFinite(number) ? number : 0;
+    }
+
+    function chanceRow(label, icon, color, value) {
+        const percent = chancePercent(value);
+        const width = Math.max(0, Math.min(100, percent));
+        return `
+            <div class="chance-row">
+                <span class="chance-name"><span class="chance-icon">${icon}</span>${esc(label)}</span>
+                <span class="chance-bar"><span class="chance-fill" style="width:${width.toFixed(2)}%;background:${color}"></span></span>
+                <span class="chance-value">${percent.toFixed(2)}%</span>
+            </div>
+        `;
+    }
+
+    function renderChances() {
+        const host = el('chances-panel');
+        if (!host) return;
+
+        const channel = currentChannel();
+        const chances = channel && channel.chances;
+        const types = chances && chances.types;
+        const rarities = chances && chances.rarities_if_fish;
+
+        const canRefresh = SUPABASE_READY && !state.demo && channel;
+        const refreshButton = canRefresh
+            ? `<button class="chances-refresh" data-action="refresh-chances" data-channel="${esc(channel.id)}" title="Попросить бота пересчитать шансы">↻ Обновить</button>`
+            : '';
+        const header = (caption) => `
+            <div class="panel-header">
+                <div class="panel-title-group">
+                    <div class="panel-title"><span class="panel-icon">🎯</span> Шансы улова</div>
+                    <span class="chances-caption">${esc(caption)}</span>
+                </div>
+                ${refreshButton}
+            </div>
+        `;
+
+        if (!types || Object.keys(types).length === 0) {
+            host.innerHTML = `
+                <div class="dashboard-panel">
+                    ${header('считает бот')}
+                    <div class="chances-body">
+                        <div class="empty-state">Шансы появятся после команды !шансы или первого заброса в чате</div>
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
+        const typeRows = Object.keys(LOOT_LABELS)
+            .filter((key) => types[key] !== undefined)
+            .map((key) => {
+                const info = LOOT_LABELS[key];
+                return chanceRow(info.label, info.icon, info.color, types[key]);
+            })
+            .join('');
+
+        const rarityRows = Object.keys(RARITY_LABELS)
+            .filter((key) => !RARITY[key]?.hidden && rarities && rarities[key] !== undefined)
+            .map((key) => {
+                const info = RARITY[key] || RARITY.empty;
+                return chanceRow(RARITY_LABELS[key], info.icon, info.color, rarities[key]);
+            })
+            .join('');
+
+        host.innerHTML = `
+            <div class="dashboard-panel">
+                ${header('с учётом экипировки и артефактов')}
+                <div class="chances-body">
+                    <div class="chances-group">
+                        <div class="chances-group-title">Тип улова</div>
+                        ${typeRows}
+                    </div>
+                    <div class="chances-group">
+                        <div class="chances-group-title">Редкость рыб и сокровищ</div>
+                        ${rarityRows}
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    async function requestChancesRefresh(channelId) {
+        if (!SUPABASE_READY || !client || state.demo || !channelId) return;
+        const button = document.querySelector('[data-action="refresh-chances"]');
+        if (button) button.disabled = true;
+        try {
+            const { error } = await client.rpc('request_chances_refresh', { p_channel_id: Number(channelId) });
+            if (error) throw error;
+            toast('Запрос отправлен. Бот пересчитает шансы в течение нескольких секунд.');
+            const channel = currentChannel();
+            const previous = channel ? channel.chancesUpdatedAt : null;
+            // Опрашиваем player_chances до изменения updated_at (макс ~30 с).
+            const started = Date.now();
+            const timer = setInterval(async () => {
+                if (Date.now() - started > 30000) { clearInterval(timer); if (button) button.disabled = false; return; }
+                if (!state.channelId) { clearInterval(timer); if (button) button.disabled = false; return; }
+                const { data } = await client
+                    .from('player_chances')
+                    .select('types,rarities_if_fish,updated_at')
+                    .eq('channel_id', state.channelId)
+                    .eq('user_id', state.userId)
+                    .maybeSingle();
+                if (data && data.updated_at && data.updated_at !== previous) {
+                    clearInterval(timer);
+                    const ch = currentChannel();
+                    if (ch) { ch.chances = data; ch.chancesUpdatedAt = data.updated_at; }
+                    renderChances();
+                    toast('Шансы обновлены.');
+                    if (button) button.disabled = false;
+                }
+            }, 2000);
+        } catch (error) {
+            toast(`Не удалось запросить пересчёт: ${shortError(error)}`);
+            if (button) button.disabled = false;
+        }
+    }
+
+    function filteredInventory() {
+        const { type, rarity, q } = state.filters;
+        const needle = q.trim().toLowerCase();
+
+        return currentInventory().filter((item) => {
+            if (type !== 'all' && item.item_type !== type) return false;
+            if (rarity !== 'all' && item.rarity !== rarity) return false;
+            if (needle && !String(item.name).toLowerCase().includes(needle)) return false;
+            return true;
+        });
+    }
+
+    function formatArtifactEffect(effect) {
+        const value = Number(effect && effect.value);
+        const percent = (v) => `${Math.round(Number(v) * 100)}%`;
+        switch (effect && effect.type) {
+            case 'type_modifier': {
+                const emoji = { fish: '🐟', trash: '🟤', treasure: '🪎', empty: '💨' }[effect.target] || '';
+                return `${emoji}×${percent(value)}`;
+            }
+            case 'rarity_modifier':
+                return `${RARITY_EFFECT_ICONS[effect.target] || ''}×${percent(value)}`;
+            case 'rarity_bonus':
+                return `${RARITY_EFFECT_ICONS[effect.target] || ''}${value >= 0 ? '+' : ''}${value} к весу`;
+            case 'gold_bonus':
+                return `${value >= 0 ? '+' : ''}${value}💰/заброс`;
+            case 'xp_multiplier':
+                return `XP ×${percent(value)}`;
+            case 'cooldown_modifier':
+                return `кулдаун ×${percent(value)}`;
+            case 'bait_save_chance':
+                return `наживка цела: ${percent(value)}`;
+            case 'double_catch_chance':
+                return `двойной улов: ${percent(value)}`;
+            case 'inventory_bonus':
+                return `${value >= 0 ? '+' : ''}${value} слота`;
+            default:
+                return String(effect && effect.type || '');
+        }
+    }
+
+    function formatArtifactEffects(effects) {
+        if (!Array.isArray(effects) || effects.length === 0) return 'без эффектов';
+        return effects.map(formatArtifactEffect).join(', ');
+    }
+
+    /* Диапазоны возможных статов артефакта до покупки (как !help у бота,
+       но в процентном виде, чтобы совпадать с чипами купленных артефактов). */
+    function formatArtifactEffectRange(effect) {
+        const min = Number(effect && effect.min);
+        const max = Number(effect && effect.max);
+        const isRange = Number.isFinite(min) && Number.isFinite(max) && min !== max;
+        const percent = (v) => `${Math.round(Number(v) * 100)}%`;
+        const rangeOf = (fmt) => isRange ? `${fmt(min)}…${fmt(max)}` : fmt(min);
+        switch (effect && effect.type) {
+            case 'type_modifier': {
+                const emoji = { fish: '🐟', trash: '🟤', treasure: '🪎', empty: '💨' }[effect.target] || '';
+                return `${emoji}×${rangeOf(percent)}`;
+            }
+            case 'rarity_modifier': {
+                const icon = RARITY_EFFECT_ICONS[effect.target] || '';
+                return `${icon}×${rangeOf(percent)}`;
+            }
+            case 'rarity_bonus': {
+                const icon = RARITY_EFFECT_ICONS[effect.target] || '';
+                const fmt = (v) => `${v >= 0 ? '+' : ''}${v}`;
+                return `${icon}${rangeOf(fmt)} к весу`;
+            }
+            case 'gold_bonus': {
+                const fmt = (v) => `${v >= 0 ? '+' : ''}${v}`;
+                return `${rangeOf(fmt)}💰/заброс`;
+            }
+            case 'xp_multiplier':
+                return `XP ×${rangeOf(percent)}`;
+            case 'cooldown_modifier':
+                return `кулдаун ×${rangeOf(percent)}`;
+            case 'bait_save_chance':
+                return `наживка цела: ${rangeOf(percent)}`;
+            case 'double_catch_chance':
+                return `двойной улов: ${rangeOf(percent)}`;
+            case 'inventory_bonus': {
+                const fmt = (v) => `${v >= 0 ? '+' : ''}${v}`;
+                return `${rangeOf(fmt)} слота`;
+            }
+            default:
+                return String(effect && effect.type || '');
+        }
+    }
+
+    /* Понятное описание стата для тултипа (русский). range=true — диапазон возможных значений. */
+    function artifactEffectTooltip(effect, range) {
+        const typeTarget = (t) => ({ fish: 'рыбы', trash: 'мусора', treasure: 'сокровищ', empty: 'пустоты' }[t] || t);
+        const rarityTarget = (r) => RARITY_LABELS[r] || (LOOT_LABELS[r] && LOOT_LABELS[r].label) || r;
+        const pct = (v) => `${Math.round(Number(v) * 100)}%`;
+        const num = (v) => `${Number(v) >= 0 ? '+' : ''}${v}`;
+        if (range) {
+            const min = Number(effect.min), max = Number(effect.max);
+            const rngPct = min !== max ? `от ${pct(min)} до ${pct(max)}` : pct(min);
+            const rngNum = min !== max ? `от ${num(min)} до ${num(max)}` : num(min);
+            switch (effect.type) {
+                case 'type_modifier': return `Умножает шанс выпадения «${typeTarget(effect.target)}»: ${rngPct}`;
+                case 'rarity_modifier': return `Умножает шанс редкости «${rarityTarget(effect.target)}»: ${rngPct}`;
+                case 'rarity_bonus': return `Добавляет к весу редкости «${rarityTarget(effect.target)}»: ${rngNum}`;
+                case 'gold_bonus': return `Золото за заброс: ${rngNum} 💰`;
+                case 'xp_multiplier': return `Умножает получаемый опыт: ${rngPct}`;
+                case 'cooldown_modifier': return `Умножает кулдаун заброса: ${rngPct}`;
+                case 'bait_save_chance': return `Шанс не потратить наживку: ${rngPct}`;
+                case 'double_catch_chance': return `Шанс поймать двойной улов: ${rngPct}`;
+                case 'inventory_bonus': return `Слоты инвентаря: ${rngNum}`;
+                default: return String(effect.type);
+            }
+        }
+        const v = Number(effect.value);
+        switch (effect.type) {
+            case 'type_modifier': return `Умножает шанс выпадения «${typeTarget(effect.target)}» на ${pct(v)}`;
+            case 'rarity_modifier': return `Умножает шанс редкости «${rarityTarget(effect.target)}» на ${pct(v)}`;
+            case 'rarity_bonus': return `Добавляет ${num(v)} к весу редкости «${rarityTarget(effect.target)}»`;
+            case 'gold_bonus': return `${num(v)} 💰 за каждый заброс`;
+            case 'xp_multiplier': return `Умножает получаемый опыт на ${pct(v)}`;
+            case 'cooldown_modifier': return `Умножает кулдаун заброса на ${pct(v)}`;
+            case 'bait_save_chance': return `${pct(v)} шанс не потратить наживку`;
+            case 'double_catch_chance': return `${pct(v)} шанс поймать двойной улов`;
+            case 'inventory_bonus': return `${num(v)} слотов инвентаря`;
+            default: return String(effect.type);
+        }
+    }
+
+    function parseModifiers(raw) {
+    if (!raw) return {};
+    if (typeof raw === 'string') {
+        try {
+            const parsed = JSON.parse(raw);
+            return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+        } catch (e) {
+            return {};
+        }
+    }
+    return (typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+    }
+
+    function equipmentModsFor(item) {
+        if (!item) return null;
+        /* Сначала модификаторы самого предмета (демо-данные и shop_items),
+           затем — справочник items_public (единственный источник истины). */
+        if (item.type_modifiers || item.rarity_modifiers) {
+            return {
+                type: parseModifiers(item.type_modifiers),
+                rarity: parseModifiers(item.rarity_modifiers)
+            };
+        }
+        const meta = itemMeta(item.item_id || item.id);
+        if (meta && (meta.type_modifiers || meta.rarity_modifiers)) {
+            return {
+                type: parseModifiers(meta.type_modifiers),
+                rarity: parseModifiers(meta.rarity_modifiers)
+            };
+        }
+        /* Fallback для строк с суффиксом: ищем базовый id в справочнике. */
+        const id = String(item.item_id || item.id || '').replace(/_\d+$/, '');
+        const baseMeta = itemMeta(id);
+        if (baseMeta && (baseMeta.type_modifiers || baseMeta.rarity_modifiers)) {
+            return {
+                type: parseModifiers(baseMeta.type_modifiers),
+                rarity: parseModifiers(baseMeta.rarity_modifiers)
+            };
+        }
+        return null;
+    }
+
+    function equipmentModChips(item) {
+        const mods = equipmentModsFor(item);
+        if (!mods) return '';
+        const chips = [];
+        const typeEmoji = { fish: '🐟', trash: '🟤', treasure: '🪎', empty: '💨' };
+        for (const [key, value] of Object.entries(mods.type || {})) {
+            const num = Number(value);
+            if (!Number.isFinite(num) || num === 1) continue;
+            chips.push(`<span class="inv-effect-chip" title="${esc('Множитель типа «' + key + '»: ' + Math.round(num * 100) + '%')}">${esc((typeEmoji[key] || key) + '×' + Math.round(num * 100) + '%')}</span>`);
+        }
+        for (const [key, value] of Object.entries(mods.rarity || {})) {
+            const num = Number(value);
+            if (!Number.isFinite(num) || num === 1) continue;
+            const icon = RARITY_EFFECT_ICONS[key] || '';
+            chips.push(`<span class="inv-effect-chip" title="${esc('Множитель редкости «' + key + '»: ' + Math.round(num * 100) + '%')}">${esc(icon + '×' + Math.round(num * 100) + '%')}</span>`);
+        }
+        return chips.length ? `<div class="inv-effects">${chips.join('')}</div>` : '';
+    }
+
+    function renderItemCard(item) {
+        const meta = ITEM_TYPES[item.item_type] || { label: item.item_type, icon: '❔', equippable: false };
+        const rarity = RARITY[item.rarity] || RARITY.empty;
+        const isHidden = String(item.rarity || '').toLowerCase() === 'hidden';
+        const id = String(item.id);
+
+        const action = meta.equippable
+            ? (item.is_equipped
+                ? `<button class="btn-admin" data-action="unequip" data-id="${esc(id)}">Снять</button>`
+                : `<button class="btn-admin primary" data-action="equip" data-id="${esc(id)}">Экипировать</button>`)
+            : '';
+
+        const sellTitle = isHidden
+            ? 'Тайную рыбу продать нельзя'
+            : (item.is_equipped
+                ? 'Сначала снимите предмет'
+                : (item.cursed ? 'Проклятый артефакт продать нельзя' : 'Продать предмет'));
+        const sellButton = `<button class="btn-admin" data-action="sell" data-id="${esc(id)}"${item.is_equipped || item.cursed || isHidden ? ' disabled' : ''} title="${sellTitle}">Продать</button>`;
+        const cleanseButton = item.item_type === 'ARTIFACT' && item.cursed
+            ? `<button class="btn-admin primary" data-action="cleanse" data-id="${esc(id)}" title="Снять проклятие: свиток очищения или гадалка за монеты">Очистить</button>`
+            : '';
+        /* Расходники активируются только в чате: там бот списывает предмет
+           и пишет бафф в базу, поэтому кнопка здесь информационная. */
+        const consumeButton = item.item_type === 'CONSUMABLE'
+            ? `<button class="btn-admin" disabled title="Активируется в чате: !использовать ${esc(item.name)}">Использовать</button>`
+            : '';
+        const secondary = item.item_type === 'CONSUMABLE'
+            ? consumeButton + sellButton
+            : cleanseButton + sellButton;
+        const uniqueBadge = item.is_unique ? '<div class="inv-unique">⭐ Уникальный</div>' : '';
+
+        /* Цена — из RPC inventory_sell_prices, то есть ровно та, что выплатит sell_item. */
+        const hasSellPrice = !isHidden && item.sell_price != null && Number.isFinite(Number(item.sell_price));
+        const priceLabel = item.item_type === 'FISH' ? 'Цена' : 'Цена продажи';
+        const priceBlock = hasSellPrice
+            ? `<div class="inv-info-block">${esc(`${priceLabel}: ${formatMoney(item.sell_price)}`)}</div>`
+            : '';
+
+        const artifactDetails = item.item_type === 'ARTIFACT' ? ARTIFACT_TYPES[item.artifactType] : null;
+        const artifactTypeBlock = item.item_type === 'ARTIFACT' && item.artifactType
+            ? `<div class="inv-info-block">${esc(`Тип: ${artifactDetails ? `${artifactDetails.emoji} ${artifactDetails.label}` : item.artifactType}`)}</div>`
+            : '';
+
+                    return `
+                <div class="inv-item${item.is_equipped ? ' equipped' : ''}" style="--rarity-color:${rarity.color}; border-left-color:${rarity.color}">
+                <div class="inv-head">
+                                            <div class="inv-icon">${meta.icon}</div>
+                    <div class="inv-title">
+                        <div class="inv-name">${esc(item.name)}</div>
+                        <div class="inv-rarity" style="color:${rarity.color}">${esc(RARITY_LABELS[item.rarity] || item.rarity)} · ${meta.label}</div>
+                    </div>
+                    ${item.quantity > 1 ? `<div class="inv-qty">×${Number(item.quantity)}</div>` : ''}
+                </div>
+                ${(item.item_type === 'FISH' || (ITEM_TYPES[item.item_type] && ITEM_TYPES[item.item_type].equippable)) && item.meta
+                    ? item.meta.split(' · ').filter(Boolean).map((part) => `<div class="inv-info-block">${esc(part)}</div>`).join('')
+                    : `<div class="inv-meta">${esc(item.meta || '')}</div>`}
+                ${priceBlock}
+                ${item.description ? `<div class="inv-description">${esc('📝 ' + item.description)}</div>` : ''}
+                ${artifactTypeBlock}
+                ${item.item_type === 'ARTIFACT' && Array.isArray(item.effects) && item.effects.length ? `<div class="inv-effects">${item.effects.map((effect) => `<span class="inv-effect-chip" title="${esc(artifactEffectTooltip(effect, false))}">${esc(formatArtifactEffect(effect))}</span>`).join('')}</div>` : ''}
+                ${meta.equippable ? equipmentModChips(item) : ''}
+                ${item.cursed ? '<div class="inv-cursed">☠️ проклят</div>' : ''}
+                ${uniqueBadge}
+                <div class="inv-actions">
+                    ${action}
+                    ${secondary}
+                </div>
+            </div>
+        `;
+    }
+
+    function renderInventory() {
+        const grid = el('inventory-grid');
+        const items = filteredInventory().filter((item) => item.item_type !== 'ARTIFACT');
+        const occupied = currentInventory().filter((item) => item.item_type !== 'ARTIFACT').length;
+        const channel = currentChannel();
+        const limit = inventoryLimitForLevel(channel && channel.player ? channel.player.level : 1);
+
+        updateSellAllButton();
+
+        const counter = el('inventory-counter');
+        if (counter) {
+            counter.textContent = `занято ${occupied} из ${limit}`;
+            counter.classList.toggle('full', occupied >= limit);
+        }
+
+        if (items.length === 0) {
+            const message = channel && channel.loadError
+                ? 'Не удалось загрузить инвентарь канала'
+                : (occupied === 0 ? 'На этом канале инвентарь пуст' : 'По фильтрам ничего не найдено');
+            grid.innerHTML = `<div class="empty-state">${message}</div>`;
+            return;
+        }
+
+        grid.innerHTML = items.map(renderItemCard).join('');
+    }
+
+    /* Массовая продажа повторяет !продать без аргументов: только рыба и
+       сокровища, без мусора, тайной рыбы, надетого и проклятого. */
+    function sellableLoot() {
+        return currentInventory().filter((item) => {
+            const kind = String(item.kind || '').toLowerCase();
+            if (kind) {
+                if (kind !== 'fish' && kind !== 'treasure') return false;
+            } else if (item.item_type !== 'FISH') {
+                return false;
+            }
+
+            const rarity = String(item.rarity || '').toLowerCase();
+            if (rarity === 'trash' || rarity === 'hidden') return false;
+            return !item.is_equipped && !item.cursed;
+        });
+    }
+
+    function updateSellAllButton(available = null) {
+        const button = el('sell-all-loot');
+        if (!button) return;
+        if (state.sellAllInFlight) {
+            button.disabled = true;
+            return;
+        }
+
+        const items = available === null ? sellableLoot() : available;
+        button.disabled = !currentChannel() || items.length === 0;
+    }
+
+    function renderArtifacts() {
+        const grid = el('artifacts-grid');
+        if (!grid) return;
+        const items = currentInventory().filter((item) => item.item_type === 'ARTIFACT');
+        const counter = el('artifacts-counter');
+        if (counter) counter.textContent = `${items.length} ${plural(items.length, 'артефакт', 'артефакта', 'артефактов')}`;
+
+        if (items.length === 0) {
+            grid.innerHTML = `
+                <div class="artifacts-empty">
+                    <div class="artifacts-empty-icon">🔮</div>
+                    <div class="artifacts-empty-title">Артефактов пока нет</div>
+                    <div class="artifacts-empty-text">Купите артефакт в боте — он сразу появится здесь и начнёт действовать.</div>
+                </div>
+            `;
+            return;
+        }
+
+        grid.innerHTML = items.map(renderItemCard).join('');
+    }
+
+    function setFilter(key, value) {
+        state.filters[key] = value;
+        renderInventory();
+    }
+
+    /* В демо — локальный флаг, на живой базе — RPC с проверкой владельца строки. */
+    async function changeEquipment(action, rawId) {
+        const channel = currentChannel();
+        if (!channel) return;
+
+        const item = channel.inventory.find((entry) => String(entry.id) === String(rawId));
+        if (!item) return;
+
+        if (!state.demo) {
+            if (!client) return;
+            const method = action === 'equip' ? 'equip_item' : 'unequip_item';
+            const { error } = await client.rpc(method, { p_inventory_id: Number(item.id) });
+            if (error) {
+                console.error(error);
+                toast(`Не удалось изменить экипировку: ${shortError(error)}`);
+                return;
+            }
+        }
+
+        if (action === 'equip') {
+            channel.inventory.forEach((entry) => {
+                if (entry.item_type === item.item_type) entry.is_equipped = false;
+            });
+            item.is_equipped = true;
+            toast(`Экипировано: ${item.name}`);
+        } else {
+            item.is_equipped = false;
+            toast(`Снято: ${item.name}`);
+        }
+
+        renderInventory();
+        renderLoadout();
+    }
+
+    /* После продажи меняются только инвентарь и баланс: не тянем уловы,
+       рейтинг и шансы повторно. */
+    async function reloadInventory(channelId) {
+        const channel = state.channels.find((entry) => entry.id === String(channelId));
+        if (!channel || !SUPABASE_READY || !state.userId) return;
+
+        const { data, error } = await client
+            .from('inventory')
+            .select('id,item_id,item_type,quantity,meta,is_equipped,expires_at')
+            .eq('channel_id', channelId)
+            .eq('user_id', state.userId)
+            .order('item_type')
+            .order('id');
+        if (error) {
+            console.warn('inventory:', error.message);
+            return;
+        }
+
+        channel.inventory = (data || []).map(mapInventoryRow);
+        await attachSellPrices(channel, channelId);
+    }
+
+    /* Очистка артефакта: свиток или гадалка. Всю механику и ролл
+       выполняет RPC cleanse_artifact, браузер только показывает результат. */
+    async function cleanseCursedArtifact(rawId) {
+        const channel = currentChannel();
+        if (!channel) return;
+
+        const item = channel.inventory.find((entry) => String(entry.id) === String(rawId));
+        if (!item || item.item_type !== 'ARTIFACT' || !item.cursed) return;
+
+        if (state.demo) {
+            toast('Демо-режим: очистка артефактов недоступна');
+            return;
+        }
+        if (!client) return;
+
+        const hasScroll = channel.inventory.some((entry) =>
+            entry.item_id === 'scroll_of_cleansing' && Number(entry.quantity) > 0
+        );
+        const hint = hasScroll
+            ? 'Будет использован свиток очищения.'
+            : 'Свитка нет: гадалка возьмёт монеты, и есть риск усилить проклятие.';
+        if (!window.confirm(`Снять проклятие с «${item.name}»? ${hint}`)) return;
+
+        const { data, error } = await client.rpc('cleanse_artifact', {
+            p_inventory_id: Number(item.id)
+        });
+
+        if (error) {
+            console.error(error);
+            toast(`Не удалось очистить: ${shortError(error)}`);
+            return;
+        }
+        if (!data || data.ok !== true) {
+            toast((data && data.error) || 'Не удалось очистить артефакт');
+            return;
+        }
+
+        if (data.balance != null) channel.player.balance = Number(data.balance) || 0;
+
+        await reloadInventory(channel.id);
+        renderProfile();
+        renderInventory();
+        renderArtifacts();
+        renderLoadout();
+
+        if (data.method === 'failed') {
+            toast(`Гадалка не справилась: проклятие «${item.name}» усилено, потрачено ${formatMoney(data.cost)}`);
+        } else if (data.method === 'scroll') {
+            toast(`Свиток очищения сжёг проклятие: ${item.name}`);
+        } else {
+            toast(`Гадалка сняла проклятие с «${item.name}» за ${formatMoney(data.cost)}`);
+        }
+    }
+
+    /* Продажа: владельца строки и цену проверяет и считает только база (RPC sell_item). */
+    async function sellItem(rawId) {
+        const channel = currentChannel();
+        if (!channel) return;
+
+        const item = channel.inventory.find((entry) => String(entry.id) === String(rawId));
+        if (!item) return;
+
+        if (item.is_equipped) {
+            toast('Сначала снимите предмет');
+            return;
+        }
+        if (item.cursed) {
+            toast('Проклятый артефакт продать нельзя');
+            return;
+        }
+        if (String(item.rarity || '').toLowerCase() === 'hidden') {
+            toast('Тайную рыбу продать нельзя');
+            return;
+        }
+
+        const priceLabel = item.sell_price != null ? ` за ${formatMoney(item.sell_price)}` : '';
+        if (!window.confirm(`Продать «${item.name}»${priceLabel}?`)) return;
+
+        if (state.demo) {
+            toast(`Демо-режим: ${item.name} не продаётся`);
+            return;
+        }
+        if (!client) return;
+
+        /* Количество не передаём: sell_item с null продаёт всю строку. */
+        const { data, error } = await client.rpc('sell_item', {
+            p_inventory_id: Number(item.id),
+            p_quantity: null
+        });
+        if (error) {
+            console.error(error);
+            toast(`Не удалось продать: ${shortError(error)}`);
+            return;
+        }
+
+        if (data && data.balance != null) channel.player.balance = Number(data.balance) || 0;
+
+        await reloadInventory(channel.id);
+        renderProfile();
+        renderInventory();
+        renderArtifacts();
+        renderLoadout();
+        toast(`Продано: ${item.name} (+${formatMoney(data && data.gold)})`);
+    }
+
+    /* Массовая продажа: каждая строка продаётся тем же RPC sell_item, поэтому
+       цена, владелец и запреты остаются на стороне базы. */
+    async function sellAllLoot() {
+        if (state.sellAllInFlight) return;
+
+        const channel = currentChannel();
+        if (!channel) return;
+
+        const items = sellableLoot();
+        if (items.length === 0) {
+            toast('Нет рыбы или сокровищ для продажи');
+            return;
+        }
+
+        if (state.demo) {
+            toast('Демо-режим: продажа недоступна');
+            return;
+        }
+        if (!client) return;
+
+        const count = items.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
+        const priced = items.every((item) => item.sell_price != null && Number.isFinite(Number(item.sell_price)));
+        const total = items.reduce((sum, item) => sum + (Number(item.sell_price) || 0), 0);
+        const priceLabel = priced ? ` на ${formatMoney(total)}` : '';
+        if (!window.confirm(`Продать всю рыбу и сокровища (${count} ${plural(count, 'предмет', 'предмета', 'предметов')})${priceLabel}?`)) return;
+
+        state.sellAllInFlight = true;
+        const button = el('sell-all-loot');
+        if (button) button.disabled = true;
+
+        let soldCount = 0;
+        let soldGold = 0;
+        let newBalance = null;
+        let failure = null;
+        try {
+            for (const item of items) {
+                const { data, error } = await client.rpc('sell_item', {
+                    p_inventory_id: Number(item.id),
+                    p_quantity: null
+                });
+
+                if (error) {
+                    failure = shortError(error);
+                    break;
+                }
+                if (!data || data.ok !== true) {
+                    failure = (data && data.message) || (data && data.error) || 'не удалось продать предмет';
+                    break;
+                }
+
+                soldCount += Number(data.quantity) || Number(item.quantity) || 1;
+                soldGold += Number(data.gold) || 0;
+                if (data.balance != null) newBalance = Number(data.balance) || 0;
+            }
+        } catch (error) {
+            console.error(error);
+            failure = shortError(error);
+        } finally {
+            state.sellAllInFlight = false;
+        }
+
+        if (newBalance != null) channel.player.balance = newBalance;
+
+        try {
+            await reloadInventory(channel.id);
+        } catch (error) {
+            console.error(error);
+        }
+        renderProfile();
+        renderInventory();
+        renderArtifacts();
+        renderLoadout();
+        updateSellAllButton();
+
+        if (soldCount > 0) {
+            const suffix = failure ? `. Остановлено: ${failure}` : '';
+            toast(`Продано ${soldCount} ${plural(soldCount, 'предмет', 'предмета', 'предметов')} на ${formatMoney(soldGold)}${suffix}`);
+        } else {
+            toast(`Не удалось продать: ${failure || 'неизвестная ошибка'}`);
+        }
+    }
+
+    /* Демо-аквариум: те же рыбы, что в коллекции, плюс повторы — видно стаю. */
+
+    return { buffRemaining, renderBuffs, renderLoadout, chancePercent, chanceRow, renderChances, requestChancesRefresh, filteredInventory, formatArtifactEffect, formatArtifactEffects, formatArtifactEffectRange, artifactEffectTooltip, parseModifiers, equipmentModsFor, equipmentModChips, renderItemCard, renderInventory, sellableLoot, updateSellAllButton, renderArtifacts, setFilter, changeEquipment, reloadInventory, cleanseCursedArtifact, sellItem, sellAllLoot };
+}
