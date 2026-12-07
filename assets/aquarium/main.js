@@ -210,18 +210,17 @@
         const minWeight = Math.max(0, Number(row && (row.minWeight || row.min_weight)) || 0);
         const maxWeight = Math.max(0, Number(row && (row.maxWeight || row.max_weight)) || 0);
         if (maxWeight > minWeight) {
-            return Math.max(0, Math.min(1, (weight - minWeight) / (maxWeight - minWeight)));
+            const t = Math.max(0, Math.min(1, (weight - minWeight) / (maxWeight - minWeight)));
+            return Math.sqrt(t);
         }
         if (maxWeight > 0) return Math.max(0, Math.min(1, weight / maxWeight));
-        // Без диапазона вида — оцениваем вес относительно 3 кг,
-        // чтобы различия в весе всё равно были заметны.
-        return Math.max(0, Math.min(1, weight / 5000));
+        return Math.sqrt(Math.max(0, Math.min(1, weight / 5000)));
     }
 
     function fishLength(row) {
         const bonus = { common: 0, uncommon: 6, rare: 12, epic: 20, legendary: 28, mythic: 36 }[row.rarity] || 0;
         const weight = Math.max(0, Number(row.weight) || 0);
-        return Math.max(58, Math.min(148, 66 + bonus + Math.min(34, weight / 160)));
+        return Math.max(58, Math.min(148, 66 + bonus + Math.min(20, weight / 500)));
     }
 
     /* ------------------------------------------------------------------ */
@@ -572,7 +571,7 @@
         createFish(row) {
             /* Размер зависит от веса: чем тяжелее рыба и чем ближе её вес к
                максимальному для вида, тем больше L.*/
-            const L = fishLength(row) * 0.8 * (0.7 + 1.0 * weightRatio(row));
+            const L = fishLength(row) * 0.8 * (0.8 + 0.5 * weightRatio(row));
             const jelly = inferProfile(row) === 'jelly';
             const radius = jelly ? L * 0.2 : L * 0.15;
             const profile = PROFILES[inferProfile(row)];
@@ -1464,7 +1463,9 @@
             const lenPulse = 1 + 0.06 * Math.sin(now / 210 + fish.phase);
             /* Длина зависит от скорости, но не схлопывается до нуля, чтобы
                при замедлении частицы не казались бегущими обратно к рыбе. */
-            const len = (fish.length * (0.35 + k * 0.55) + Math.min(50, v * 0.10)) * lenPulse;
+            /* Длина следа не схлопывается при замедлении: иначе частицы
+               «едут» назад к рыбе. Интенсивность регулируется k/alpha. */
+            const len = (fish.length * 0.85 + Math.min(40, v * 0.08)) * lenPulse;
             const flow = (now / 1000) * (0.45 + k * 1.0);
 
             /* Только мягкие частицы: без прямых линий и «блоков». Они бегут

@@ -23,6 +23,8 @@ export function createAquariumTab(app) {
                 ...base[sourceIndex],
                 id: `demo-aquarium-${channelIndex}-extra-${sourceIndex}`,
                 weight: 900,
+                minWeight: 100,
+                maxWeight: 1000,
                 caughtAt: new Date(now - (sourceIndex + 8) * 11 * 60000).toISOString()
             });
         });
