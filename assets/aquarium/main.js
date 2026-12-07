@@ -512,7 +512,12 @@
         async applyRows(rows) {
             /* Спрайты рыб грузятся лениво: если текстуры ещё нет, запускаем
                загрузчик и повторяем applyRows после complete. */
-            if (this.pendingRows || this._loadingSprites) return;
+            /* Если спрайты ещё грузятся, не теряем новые строки: запоминаем
+               последние и применим их после завершения загрузки. */
+            if (this._loadingSprites) {
+                this._pendingRows = rows;
+                return;
+            }
             this._loadingSprites = true;
             const toLoad = [];
             for (const row of (rows || [])) {
@@ -529,13 +534,13 @@
             if (!unique.length) this._loadingSprites = false;
             if (unique.length) {
                 unique.forEach((item) => this.load.image(item.key, item.url));
-                this.pendingRows = rows;
+                this._pendingRows = rows;
                 const revokeUrls = unique.map((i) => i.url).filter((u) => /^blob:/i.test(u));
                 this.load.on('loaderror', (file) => { this.failedSprites.add(file.key); }, this);
                 this.load.once('complete', () => {
                     revokeUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) {} });
-                    const pending = this.pendingRows;
-                    this.pendingRows = null;
+                    const pending = this._pendingRows;
+                    this._pendingRows = null;
                     this._loadingSprites = false;
                     this.applyRows(pending);
                 });
