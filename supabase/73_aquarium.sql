@@ -4,16 +4,16 @@ select assert_migration('73_aquarium.sql');
 -- ============================================================================
 -- Шаг 73: аквариум канала.
 --
--- Рыба из аквариума не лежит в сумке: строка переезжает из inventory в
+-- Рыба из аквариума не лежит в инвентаре: строка переезжает из inventory в
 -- aquarium и обратно. Это одна транзакция в RPC: иначе рыбу можно было бы
 -- продать (!sell) между чтением и записью и получить дубль.
 --
--- Аквариум отдельный на канал и игрока (channel_id, user_id), как и сумка.
+-- Аквариум отдельный на канал и игрока (channel_id, user_id), как и инвентарь.
 -- Предел — 10 рыб на аквариум; рыбы могут повторяться, любые по редкости.
 -- Каждая рыба — своя строка со своими параметрами (вес, цена, дата улова),
 -- поэтому quantity нет: одна строка — всегда одна рыба.
 -- `id` — порядок добавления (последняя добавленная — max(id)), `created_at`
--- — время улова: при возврате в сумку рыба сохраняет свою дату.
+-- — время улова: при возврате в инвентарь рыба сохраняет свою дату.
 -- Тип поведения рыбы (fish_type) хранится внутри meta и переносится вместе
 -- со строкой; отдельной колонки для него больше нет.
 --
@@ -29,14 +29,14 @@ create table if not exists public.aquarium (
     user_id         bigint          not null,
     item_id         text            not null references public.items (id),
     -- В аквариум попадает только рыба; сокровища, снаряжение и артефакты
-    -- остаются в сумке (отбор по item_type в aquarium_add).
+    -- остаются в инвентаре (отбор по item_type в aquarium_add).
     item_type       public.item_kind not null,
-    -- Всё, что было в сумке: вес, цена, редкость, название, прочность,
+    -- Всё, что было в инвентаре: вес, цена, редкость, название, прочность,
     -- а также fish_type — тип поведения рыбы в аквариуме.
     meta            jsonb           not null default '{}'::jsonb,
     -- id сообщения Twitch, которым поймана рыба: по нему рыбы различаются.
     origin_event_id text,
-    -- Время улова: при возврате в сумку дата сохраняется.
+    -- Время улова: при возврате в инвентарь дата сохраняется.
     created_at      timestamptz     not null default now(),
     constraint aquarium_player_fk
         foreign key (channel_id, user_id)
@@ -47,7 +47,7 @@ create table if not exists public.aquarium (
 comment on table public.aquarium is
     'Рыбы в аквариуме канала: строка переезжает сюда из inventory и обратно; предел — 10 рыб.';
 comment on column public.aquarium.created_at is
-    'Время улова: при возврате в сумку сохраняется, порядок добавления задаёт id.';
+    'Время улова: при возврате в инвентарь сохраняется, порядок добавления задаёт id.';
 
 -- Аквариум игрока: список и подсчёт предела идут по этому индексу.
 create index if not exists idx_aquarium_player
@@ -72,7 +72,7 @@ grant select on public.aquarium to authenticated;
 grant all on public.aquarium to service_role;
 
 -- ---------------------------------------------------------------------------
--- aquarium_add(): рыба из сумки в аквариум.
+-- aquarium_add(): рыба из инвентаря в аквариум.
 -- ---------------------------------------------------------------------------
 
 create or replace function public.aquarium_add(
@@ -176,13 +176,13 @@ begin
 end $$;
 
 comment on function public.aquarium_add(bigint, bigint, text, integer) is
-    'Переносит рыбу из сумки в аквариум одной транзакцией (последнюю пойманную или по названию), предел — p_limit.';
+    'Переносит рыбу из инвентаря в аквариум одной транзакцией (последнюю пойманную или по названию), предел — p_limit.';
 
 revoke all on function public.aquarium_add(bigint, bigint, text, integer) from public, anon, authenticated;
 grant execute on function public.aquarium_add(bigint, bigint, text, integer) to service_role;
 
 -- ---------------------------------------------------------------------------
--- aquarium_remove(): рыба из аквариума обратно в сумку.
+-- aquarium_remove(): рыба из аквариума обратно в инвентарь.
 -- ---------------------------------------------------------------------------
 
 create or replace function public.aquarium_remove(
@@ -238,9 +238,9 @@ begin
         nullif(v_row.meta->>'name', ''), v_display, v_row.item_id
     );
 
-    -- Лимит сумки — мягкое правило бота, поэтому возврат своей рыбы здесь
-    -- не блокируется: иначе рыба застряла бы в аквариуме при полной сумке.
-    -- В сумке та же рыба — одна строка, поэтому quantity = 1.
+    -- Лимит инвентаря — мягкое правило бота, поэтому возврат своей рыбы здесь
+    -- не блокируется: иначе рыба застряла бы в аквариуме при полной инвентаре.
+    -- В инвентаре та же рыба — одна строка, поэтому quantity = 1.
     insert into inventory (
         channel_id, user_id, item_id, item_type, quantity,
         meta, origin_event_id, is_equipped, created_at
@@ -269,7 +269,7 @@ begin
 end $$;
 
 comment on function public.aquarium_remove(bigint, bigint, text) is
-    'Возвращает рыбу из аквариума в сумку одной транзакцией (последнюю добавленную или по названию), дата улова сохраняется.';
+    'Возвращает рыбу из аквариума в инвентарь одной транзакцией (последнюю добавленную или по названию), дата улова сохраняется.';
 
 revoke all on function public.aquarium_remove(bigint, bigint, text) from public, anon, authenticated;
 grant execute on function public.aquarium_remove(bigint, bigint, text) to service_role;
@@ -334,10 +334,10 @@ grant execute on function public.aquarium_list(bigint, bigint) to service_role;
 -- Шаг 73 разрешил кабинету только читать aquarium: перенос делал бот под
 -- service_role. Теперь рыбу можно перетащить в аквариум прямо в кабинете,
 -- поэтому нужны две RPC, доступные вошедшему игроку. Владельца берём из
--- accounts по auth.uid(), а не из аргументов: чужую сумку или аквариум
+-- accounts по auth.uid(), а не из аргументов: чужую инвентарь или аквариум
 -- подставить нельзя.
 --
--- Обе функции двигают одну рыбу за вызов (в сумке quantity может быть > 1),
+-- Обе функции двигают одну рыбу за вызов (в инвентаре quantity может быть > 1),
 -- сохраняют meta/origin_event_id/created_at и работают в одной транзакции.
 -- ============================================================================
 
@@ -410,7 +410,7 @@ begin
     )
     returning id into v_aquarium;
 
-    /* Одна строка сумки может хранить несколько одинаковых рыб: забираем одну. */
+    /* Одна строка инвентаря может хранить несколько одинаковых рыб: забираем одну. */
     if v_row.quantity > 1 then
         update inventory
            set quantity = quantity - 1,
@@ -436,7 +436,7 @@ begin
 end $$;
 
 comment on function public.aquarium_add_item(bigint, bigint) is
-    'Кабинет: переносит одну рыбу из своей сумки в аквариум (предел 10).';
+    'Кабинет: переносит одну рыбу из своей инвентаря в аквариум (предел 10).';
 
 revoke all on function public.aquarium_add_item(bigint, bigint) from public, anon;
 grant execute on function public.aquarium_add_item(bigint, bigint) to authenticated;
@@ -489,7 +489,7 @@ begin
         return jsonb_build_object('ok', false, 'code', 'not_found');
     end if;
 
-    /* Лимит сумки зависит от уровня игрока, как в магазине. */
+    /* Лимит инвентаря зависит от уровня игрока, как в магазине. */
     select p.* into v_player
       from players p
      where p.channel_id = p_channel_id
@@ -548,7 +548,7 @@ begin
 end $$;
 
 comment on function public.aquarium_remove_item(bigint, bigint) is
-    'Кабинет: возвращает одну свою рыбу из аквариума в сумку.';
+    'Кабинет: возвращает одну свою рыбу из аквариума в инвентарь.';
 
 revoke all on function public.aquarium_remove_item(bigint, bigint) from public, anon;
 grant execute on function public.aquarium_remove_item(bigint, bigint) to authenticated;

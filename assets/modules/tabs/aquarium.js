@@ -7,7 +7,7 @@
 // механику можно было проверить без сети и без базы.
 
 export function createAquariumTab(app) {
-    const { SUPABASE_READY, client, AQUARIUM_LIMIT_DEFAULT, RARITY, RARITY_LABELS, DEMO_FISH, state, el, esc, currentChannel, itemMeta, toast, relativeTime, formatDateTime, formatTimeLeft, loadChannel, fishImageUrl, initAquariumImages, loadAquariumBg, renderAll } = app;
+    const { SUPABASE_READY, client, AQUARIUM_LIMIT_DEFAULT, RARITY, RARITY_LABELS, DEMO_FISH, state, el, esc, currentChannel, itemMeta, toast, relativeTime, formatDateTime, formatTimeLeft, loadChannel, fishImageUrl, initAquariumImages, loadAquariumBg, renderAll, shortError, sellItem } = app;
 
     /* Размеры рыбы и пороги — те же, что в SQL (шаг 80). */
     const STAGE_NAMES = ['малёк', 'подросток', 'взрослая', 'трофей'];
@@ -79,6 +79,21 @@ export function createAquariumTab(app) {
 
     function planktonBaseFor(fish) {
         return fish.reduce((sum, row) => sum + planktonForFish(row.rarity), 0);
+    }
+
+    /* Общие формулы демо-режима: один источник истины для settle и rates. */
+    function demoPlanktonPerHour(fish, levels) {
+        const stats = typeStats(fish);
+        const flat = 2 * stats.counts.surface - stats.counts.predator;
+        return Math.max(0,
+            (planktonBaseFor(fish) * (1 + 0.25 * levels.feeder) + flat) * stats.eelMult
+        ) * stats.jellyMult;
+    }
+
+    function demoPearlsPerHour(fish, levels) {
+        const stats = typeStats(fish);
+        return stats.pearlUnits * (1 + 0.20 * levels.light)
+            * stats.ambushMult * stats.eelMult;
     }
 
     /* Роли типов рыб: те же ключи, что в fish_type и в Phaser. */
@@ -249,7 +264,7 @@ export function createAquariumTab(app) {
         return `${(grams / 1000).toFixed(grams >= 10000 ? 1 : 3)} кг`;
     }
 
-    /* Приводит строку аквариума и строку сумки к одним полям. */
+    /* Приводит строку аквариума и строку инвентаря к одним полям. */
     function fishInfo(row, source) {
         const itemId = String((source === 'aquarium' ? row.itemId : row.item_id) || '');
         const meta = itemMeta(itemId) || {};
@@ -330,15 +345,11 @@ export function createAquariumTab(app) {
         const count = fish.length;
         const factor = 0.25 + 0.75 * (Number(aq.satiety) || 0) / 100;
         const stats = typeStats(fish);
-        const flat = 2 * stats.counts.surface - stats.counts.predator;
-        const plankton = Math.max(0,
-            (planktonBaseFor(fish) * (1 + 0.25 * levels.feeder) + flat) * stats.eelMult
-        ) * stats.jellyMult;
+        const plankton = demoPlanktonPerHour(fish, levels);
 
         aq.plankton = (Number(aq.plankton) || 0) + plankton * factor * elapsed;
         aq.pearls = (Number(aq.pearls) || 0)
-            + stats.pearlUnits * (1 + 0.20 * levels.light)
-              * stats.ambushMult * stats.eelMult * factor * elapsed;
+            + demoPearlsPerHour(fish, levels) * factor * elapsed;
         aq.satiety = Math.max(0, (Number(aq.satiety) || 0)
             - (2 + 1.2 * count) * (1 - 0.06 * levels.filter) * elapsed);
         aq.lastTickAt = new Date(now).toISOString();
@@ -350,14 +361,9 @@ export function createAquariumTab(app) {
         const fish = (channel && channel.aquarium) || [];
         const levels = demoLevels(aq);
         const factor = 0.25 + 0.75 * (Number(aq.satiety) || 0) / 100;
-        const stats = typeStats(fish);
-        const flat = 2 * stats.counts.surface - stats.counts.predator;
         return {
-            planktonPerHour: Math.max(0,
-                (planktonBaseFor(fish) * (1 + 0.25 * levels.feeder) + flat) * stats.eelMult
-            ) * stats.jellyMult * factor,
-            pearlsPerHour: stats.pearlUnits * (1 + 0.20 * levels.light)
-                * stats.ambushMult * stats.eelMult * factor
+            planktonPerHour: demoPlanktonPerHour(fish, levels) * factor,
+            pearlsPerHour: demoPearlsPerHour(fish, levels) * factor
         };
     }
 
@@ -470,7 +476,7 @@ export function createAquariumTab(app) {
         const fish = fishInfo(row, source);
         const rarityMeta = RARITY[fish.rarity] || RARITY.common;
         const action = source === 'aquarium' ? 'remove' : 'add';
-        const aria = source === 'aquarium' ? 'Убрать рыбу в сумку' : 'Запустить рыбу в аквариум';
+        const aria = source === 'aquarium' ? 'Убрать рыбу в инвентарь' : 'Запустить рыбу в аквариум';
 
         const channel = currentChannel();
         const feedCost = feedCostFor(fish.rarity);
@@ -504,7 +510,7 @@ export function createAquariumTab(app) {
             facts.push(`<span title="${source === 'aquarium' ? 'Цена, за которую рыба была поймана' : 'Цена продажи'} ">💰 ${fmt(fish.price)}</span>`);
         }
         if (source === 'bag' && fish.quantity > 1) {
-            facts.push(`<span title="Сколько таких рыб лежит в сумке">📦 ${fish.quantity} шт.</span>`);
+            facts.push(`<span title="Сколько таких рыб лежит в инвентаре">📦 ${fish.quantity} шт.</span>`);
         }
         if (source === 'aquarium' && fish.addedAt) {
             facts.push(`<span title="Когда рыба запущена в аквариум">📥 ${esc(formatDateTime(fish.addedAt))}</span>`);
@@ -556,6 +562,11 @@ export function createAquariumTab(app) {
                     aria-label="Покормить рыбу"
                     ${canFeed ? '' : 'disabled'}
                     draggable="false">🍤</button>` : ''}
+                ${source === 'bag' ? `<button class="aquarium-row-action aquarium-sell" type="button"
+                    data-aquarium-sell="${esc(fish.id)}"
+                    title="Продать за ${fmt(fish.price)} золота"
+                    aria-label="Продать рыбу"
+                    draggable="false">💰</button>` : ''}
                 <button class="aquarium-row-action" type="button"
                     data-aquarium-action="${action}"
                     data-aquarium-id="${esc(fish.id)}"
@@ -774,7 +785,7 @@ export function createAquariumTab(app) {
 
         list.innerHTML = rows.length
             ? rows.map((row) => aquariumRowHtml(row, 'aquarium')).join('')
-            : '<li class="aquarium-empty-row">В аквариуме пока нет рыб — запустите кого-нибудь из сумки.</li>';
+            : '<li class="aquarium-empty-row">В аквариуме пока нет рыб — запустите кого-нибудь из инвентаря.</li>';
 
         const bagList = el('aquarium-bag-list');
         const bagCount = el('aquarium-bag-count');
@@ -807,7 +818,7 @@ export function createAquariumTab(app) {
     }
 
     /* Наведение на строку подсвечивает рыбу, наведение на рыбу — строку.
-       Перетаскивание: из сумки на сцену — добавить, из аквариума в сумку — убрать. */
+       Перетаскивание: из инвентаря на сцену — добавить, из аквариума в инвентарь — убрать. */
     function bindAquarium() {
         const list = el('aquarium-list');
         const bagList = el('aquarium-bag-list');
@@ -886,7 +897,7 @@ export function createAquariumTab(app) {
             });
         }
 
-        /* Перенос между списками: в аквариум — из сумки, в сумку — из аквариума.
+        /* Перенос между списками: в аквариум — из инвентаря, в инвентарь — из аквариума.
            Список-источник сам по себе не считается зоной сброса, поэтому
            отпускание мыши над исходным списком ничего не удаляет. */
         if (list) {
@@ -955,6 +966,12 @@ export function createAquariumTab(app) {
                 exchangeAquariumPearls(input ? input.value : 0);
                 return;
             }
+            const sell = event.target.closest('[data-aquarium-sell]');
+            if (sell) {
+                event.preventDefault();
+                sellAquariumBagFish(sell.dataset.aquariumSell);
+                return;
+            }
             const action = event.target.closest('[data-aquarium-action]');
             if (!action) return;
             event.preventDefault();
@@ -963,7 +980,7 @@ export function createAquariumTab(app) {
         });
 
         list.addEventListener('click', (event) => {
-            if (event.target.closest('[data-aquarium-action]') || event.target.closest('[data-aquarium-feed]')) return;
+            if (event.target.closest('[data-aquarium-action]') || event.target.closest('[data-aquarium-feed]') || event.target.closest('[data-aquarium-sell]')) return;
             const row = rowFrom(event.target);
             if (row && window.Aquarium) window.Aquarium.focus(row.dataset.aquariumId);
         });
@@ -1304,6 +1321,23 @@ export function createAquariumTab(app) {
 
     /* Перетаскивание в аквариум. В демо данные меняются локально, в базе —
        через RPC aquarium_add_item / aquarium_remove_item (миграция 74). */
+    /* Продажа рыбы из инвентаря: вся логика (подтверждение, RPC, баланс,
+       перезагрузка инвентаря) уже есть в модуле инвентаря, здесь только
+       синхронизируем аквариум после неё. */
+    async function sellAquariumBagFish(inventoryId) {
+        const channel = currentChannel();
+        if (!channel || state.aquariumBusy) return;
+        if (!(channel.inventory || []).some((entry) => String(entry.id) === String(inventoryId))) return;
+        state.aquariumBusy = true;
+        try {
+            await sellItem(inventoryId);
+            await loadChannel(channel.id);
+            renderAll();
+        } finally {
+            state.aquariumBusy = false;
+        }
+    }
+
     async function addAquariumFish(inventoryId) {
         const channel = currentChannel();
         if (!channel || state.aquariumBusy) return;
@@ -1390,7 +1424,7 @@ export function createAquariumTab(app) {
                 meta: row.weight > 0 ? `Вес: ${(row.weight / 1000).toFixed(3)} кг` : ''
             });
             renderAll();
-            toast(`${row.name} — обратно в сумку`);
+            toast(`${row.name} — обратно в инвентарь`);
             return;
         }
 
@@ -1408,13 +1442,13 @@ export function createAquariumTab(app) {
                 } else if (data && data.code === 'locked') {
                     toast('Рыба заблокирована на 12 часов после добавления в аквариум.');
                 } else {
-                    toast('Эту рыбу не удалось вернуть в сумку.');
+                    toast('Эту рыбу не удалось вернуть в инвентарь.');
                 }
                 return;
             }
             await loadChannel(channel.id);
             renderAll();
-            toast(`${data.name || row.name} — обратно в сумку`);
+            toast(`${data.name || row.name} — обратно в инвентарь`);
         } catch (error) {
             console.warn('aquarium_remove_item:', error && error.message);
             toast('Удаление из кабинета пока недоступно в базе.');

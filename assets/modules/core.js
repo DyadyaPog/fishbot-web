@@ -528,7 +528,7 @@ function mapInventoryRow(row) {
         sell_price: null,
         quantity: Number(row.quantity) || 1,
         is_equipped: Boolean(row.is_equipped),
-        /* Вес и прогресс рыбы: в сумке они лежат в meta, но карточке аквариума
+        /* Вес и прогресс рыбы: в инвентаре они лежат в meta, но карточке аквариума
            нужны отдельными полями — иначе их пришлось бы разбирать из строки. */
         weight: firstNumber(row.weight, rawMeta.weight),
         minWeight: firstNumber(row.minWeight, rawMeta.minWeight, rawMeta.min_weight),
@@ -1067,7 +1067,7 @@ async function ensureImageCacheVersion() {
     return imageCacheClearPromise;
 }
 
-/* Демо-сумка хранит искусственные id (fish_common_2 и т. п.):
+/* Демо-инвентарь хранит искусственные id (fish_common_2 и т. п.):
    показываем для них настоящую картинку рыбы, а не битую ссылку. */
 const DEMO_FISH_IMAGES = {
     common: 'perch', uncommon: 'crucian', rare: 'crucian',

@@ -194,7 +194,7 @@ begin
 end $$;
 
 comment on function public.aquarium_add(bigint, bigint, text) is
-    'Переносит рыбу из сумки в аквариум одной транзакцией (последнюю пойманную или по названию); предел берёт из aquarium_limit.';
+    'Переносит рыбу из инвентаря в аквариум одной транзакцией (последнюю пойманную или по названию); предел берёт из aquarium_limit.';
 
 revoke all on function public.aquarium_add(bigint, bigint, text) from public, anon, authenticated;
 grant execute on function public.aquarium_add(bigint, bigint, text) to service_role;
@@ -274,7 +274,7 @@ begin
     )
     returning id into v_aquarium;
 
-    /* Одна строка сумки может хранить несколько одинаковых рыб: забираем одну. */
+    /* Одна строка инвентаря может хранить несколько одинаковых рыб: забираем одну. */
     if v_row.quantity > 1 then
         update inventory
            set quantity = quantity - 1,
@@ -300,7 +300,7 @@ begin
 end $$;
 
 comment on function public.aquarium_add_item(bigint, bigint) is
-    'Кабинет: переносит одну рыбу из своей сумки в аквариум; предел берёт из aquarium_limit.';
+    'Кабинет: переносит одну рыбу из своей инвентаря в аквариум; предел берёт из aquarium_limit.';
 
 revoke all on function public.aquarium_add_item(bigint, bigint) from public, anon;
 grant execute on function public.aquarium_add_item(bigint, bigint) to authenticated;

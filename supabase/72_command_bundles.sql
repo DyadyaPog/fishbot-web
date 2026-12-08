@@ -5,8 +5,8 @@ select assert_migration('72_command_bundles.sql');
 -- Шаг 72: вещи, которые команды делали лишними запросами.
 --
 --   cleanse_artifact_bundle()   — cleanse_artifact (шаг 15) плюс обновлённая
---                                 строка сумки в том же ответе: `!очистить`
---                                 больше не перечитывает сумку после очистки;
+--                                 строка инвентаря в том же ответе: `!очистить`
+--                                 больше не перечитывает инвентарь после очистки;
 --   cleanse_artifact_by_name()  — поиск артефакта по названию/id и очистка
 --                                 одним запросом;
 --   equip_item_by_name()        — поиск снаряжения по названию/id и
@@ -14,9 +14,9 @@ select assert_migration('72_command_bundles.sql');
 --   admin_adjust_balance()      — админское изменение баланса с порогом 0
 --                                 внутри транзакции: `!обезжирить` не считает
 --                                 баланс в боте и не «уезжает» при гонке;
---   inventory_view()            — сумка с ценами + игрок + активные баффы
+--   inventory_view()            — инвентарь с ценами + игрок + активные баффы
 --                                 одним ответом: `!инвентарь` больше не читает
---                                 сумку дважды (цены и rigging).
+--                                 инвентарь дважды (цены и rigging).
 --
 -- Механика не дублируется: bundle вызывает уже существующий cleanse_artifact,
 -- цены берёт из inventory_sell_prices (шаг 32), баффы — тем же фильтром, что
@@ -28,7 +28,7 @@ select assert_migration('72_command_bundles.sql');
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------
--- Очистка артефакта вместе с обновлённой строкой сумки.
+-- Очистка артефакта вместе с обновлённой строкой инвентаря.
 --
 -- Повторяет ответ cleanse_artifact (все ключи сохраняются: ok, method, cost,
 -- curseChance, cursed, effects, name, balance) и при успехе добавляет item —
@@ -66,7 +66,7 @@ begin
 end $$;
 
 comment on function cleanse_artifact_bundle(bigint, text, text) is
-    'cleanse_artifact плюс обновлённая строка сумки: `!очистить` без повторного чтения инвентаря.';
+    'cleanse_artifact плюс обновлённая строка инвентаря: `!очистить` без повторного чтения инвентаря.';
 
 revoke all on function cleanse_artifact_bundle(bigint, text, text) from public, anon, authenticated;
 grant execute on function cleanse_artifact_bundle(bigint, text, text) to service_role;
@@ -74,7 +74,7 @@ grant execute on function cleanse_artifact_bundle(bigint, text, text) to service
 -- ---------------------------------------------------------------------------
 -- Очистка артефакта по названию или id одним запросом.
 --
--- Раньше бот читал всю сумку, искал строку и только потом звал RPC: два
+-- Раньше бот читал всю инвентарь, искал строку и только потом звал RPC: два
 -- запроса вместо одного. Здесь артефакт ищется в пределах канала и игрока
 -- (та же логика, что в findArtifactRow), после чего вызывается cleanse_artifact
 -- (шаг 15) — механика, цены и ролл остаются там.
@@ -133,7 +133,7 @@ grant execute on function cleanse_artifact_by_name(bigint, bigint, text, text, t
 -- ---------------------------------------------------------------------------
 -- Экипировка по названию или id одним запросом.
 --
--- Раньше бот читал сумку, находил строку и делал два UPDATE: теперь всё это
+-- Раньше бот читал инвентарь, находил строку и делал два UPDATE: теперь всё это
 -- в одном RPC. Слоты снаряжения — те же, что EQUIPMENT_TYPES в боте
 -- (rod/line/hook/bait). Правило прежнее: сначала снимается всё надетое
 -- в этом слоте, затем надевается найденный предмет.
@@ -275,10 +275,10 @@ revoke all on function admin_adjust_balance(bigint, bigint, integer) from public
 grant execute on function admin_adjust_balance(bigint, bigint, integer) to service_role;
 
 -- ---------------------------------------------------------------------------
--- Сумка с ценами, игрок и активные баффы одним ответом.
+-- Инвентарь с ценами, игрок и активные баффы одним ответом.
 --
--- Заменяет два чтения `!инвентарь`: getInventoryWithPrices (сумка + цены) и
--- cast_bundle (игрок + сумка + баффы). Раньше сумка передавалась дважды;
+-- Заменяет два чтения `!инвентарь`: getInventoryWithPrices (инвентарь + цены) и
+-- cast_bundle (игрок + инвентарь + баффы). Раньше инвентарь передавалась дважды;
 -- здесь она одна, с ценой продажи из inventory_sell_prices (шаг 32) — те же
 -- числа, что начислит sell_item. Порядок строк тот же, что у
 -- getInventoryWithPrices: item_type, id.
@@ -323,7 +323,7 @@ as $$
 $$;
 
 comment on function inventory_view(bigint, bigint) is
-    'Сумка с ценами, игрок и активные баффы одним ответом (чтение `!инвентарь`).';
+    'Инвентарь с ценами, игрок и активные баффы одним ответом (чтение `!инвентарь`).';
 
 revoke all on function inventory_view(bigint, bigint) from public, anon, authenticated;
 grant execute on function inventory_view(bigint, bigint) to service_role;

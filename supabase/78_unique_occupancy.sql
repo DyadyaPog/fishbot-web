@@ -4,13 +4,13 @@ select assert_migration('78_unique_occupancy.sql');
 -- ============================================================================
 -- Шаг 78: занятость уникальных рыб — в том же чтении, что и заброс.
 --
--- Уникальность — факт канала, а cast_bundle отдаёт только сумку самого
+-- Уникальность — факт канала, а cast_bundle отдаёт только инвентарь самого
 -- игрока. Поэтому бот после ролла спрашивал hasInventoryItem отдельным
 -- запросом, а с шагом 73 — ещё и по aquarium: два запроса на заброс там, где
 -- нужен один.
 --
 -- Здесь fish_prepare получает список уникальных id из конфига бота
--- (getUniqueFishIds) и возвращает те, что уже лежат на канале — в сумке или
+-- (getUniqueFishIds) и возвращает те, что уже лежат на канале — в инвентаре или
 -- в аквариуме. Поиск идёт по индексам (channel_id, item_id), по одному на
 -- каждый уникальный id: уникальных рыб единицы, поэтому это дешевле
 -- отдельного запроса. Второго обращения к базе на заброс больше нет.
@@ -67,7 +67,7 @@ begin
                           and a.item_id = uid
                    );
         exception when undefined_table then
-            -- Шага 73 в базе нет: аквариума ещё нет, смотрим только сумку.
+            -- Шага 73 в базе нет: аквариума ещё нет, смотрим только инвентарь.
             select coalesce(jsonb_agg(distinct uid), '[]'::jsonb)
               into v_occupied
               from unnest(p_unique_ids) as uid
@@ -89,7 +89,7 @@ begin
 end $$;
 
 comment on function public.fish_prepare(bigint, bigint, integer, text[]) is
-    'Игрок, сумка, баффы, состояние Левиафана и занятые уникальные рыбы канала (сумка + аквариум) одним чтением на заброс.';
+    'Игрок, инвентарь, баффы, состояние Левиафана и занятые уникальные рыбы канала (инвентарь + аквариум) одним чтением на заброс.';
 
 revoke all on function public.fish_prepare(bigint, bigint, integer, text[]) from public, anon, authenticated;
 grant execute on function public.fish_prepare(bigint, bigint, integer, text[]) to service_role;

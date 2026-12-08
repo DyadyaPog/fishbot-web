@@ -11,12 +11,12 @@ select assert_migration('70_query_bundles.sql');
 --   leviathan_state_json() — состояние охоты одним объектом (закрывает
 --                            просроченные охоты, как это делал
 --                            leviathanGetState в боте);
---   fish_prepare()         — игрок + сумка + баффы (cast_bundle, шаг 67) +
+--   fish_prepare()         — игрок + инвентарь + баффы (cast_bundle, шаг 67) +
 --                            настройки канала + состояние Левиафана:
 --                            всё чтение `!fish` одним запросом;
 --   abyss_status()         — настройки канала, сезон, прогресс, кошелёк и
 --                            состояние Левиафана для `!бездна`, `!вниз`,
---                            `!всплыть`; сумка и ids коллекции для лицензии —
+--                            `!всплыть`; инвентарь и ids коллекции для лицензии —
 --                            по флагам.
 --
 -- Бот сам решает, что делать с данными (RNG, шансы, цены), поэтому функции
@@ -164,7 +164,7 @@ grant execute on function leviathan_state_json(bigint, bigint, integer, boolean)
 -- ---------------------------------------------------------------------------
 -- Всё чтение `!fish` одним ответом.
 --
--- cast_bundle (шаг 67) уже отдаёт игрока, сумку и активные баффы. Здесь к ним
+-- cast_bundle (шаг 67) уже отдаёт игрока, инвентарь и активные баффы. Здесь к ним
 -- добавляется состояние Левиафана (с настройками канала внутри), которое бот
 -- раньше читал отдельным запросом. Итог: один вызов вместо четырёх.
 -- ---------------------------------------------------------------------------
@@ -197,7 +197,7 @@ begin
 end $$;
 
 comment on function fish_prepare(bigint, bigint, integer) is
-    'Игрок, сумка, баффы и состояние Левиафана (с настройками канала) одним чтением на заброс.';
+    'Игрок, инвентарь, баффы и состояние Левиафана (с настройками канала) одним чтением на заброс.';
 
 revoke all on function fish_prepare(bigint, bigint, integer) from public, anon, authenticated;
 grant execute on function fish_prepare(bigint, bigint, integer) to service_role;
@@ -206,12 +206,12 @@ grant execute on function fish_prepare(bigint, bigint, integer) to service_role;
 -- Статус Бездны одним ответом.
 --
 -- Заменяет цепочку abyssGetChannelConfig → abyssGetCurrentSeason →
--- abyssGetProgress + abyssGetWallet + leviathanInfo (и чтение сумки для
+-- abyssGetProgress + abyssGetWallet + leviathanInfo (и чтение инвентаря для
 -- `!вниз`). Лестница сюда не входит: её размер задаёт конфиг, который бот
 -- узнаёт из этого же ответа, поэтому лидерборд читается отдельно с нужным
 -- limit.
 --
--- p_with_inventory — вернуть ещё и сумку (нужна `!вниз` для проверки места
+-- p_with_inventory — вернуть ещё и инвентарь (нужна `!вниз` для проверки места
 -- под глубинный улов); `!бездна` и `!всплыть` её не запрашивают.
 -- ---------------------------------------------------------------------------
 create or replace function abyss_status(
@@ -321,7 +321,7 @@ begin
 end $$;
 
 comment on function abyss_status(bigint, bigint, boolean, boolean) is
-    'Настройки канала, сезон, прогресс, кошелёк и Левиафан одним чтением; сумка и ids коллекции — по флагам.';
+    'Настройки канала, сезон, прогресс, кошелёк и Левиафан одним чтением; инвентарь и ids коллекции — по флагам.';
 
 revoke all on function abyss_status(bigint, bigint, boolean, boolean) from public, anon, authenticated;
 grant execute on function abyss_status(bigint, bigint, boolean, boolean) to service_role;
