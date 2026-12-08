@@ -103,6 +103,8 @@ node scripts/migrate.mjs --dry              # только показать сп
 | 76 | `76_aquarium_lock.sql` | 12-часовой кулдаун на рыбу в аквариуме: колонка `added_at`, проверка в `aquarium_remove`/`aquarium_remove_item` (код `locked`) — недавно запущенную рыбу нельзя выловить и пометить |
 | 77 | `77_aquarium_limit.sql` | предел рыб на игрока: колонка `players.aquarium_extra_slots` (купленные слоты, покупка — позже) и базовые 10 в функции `aquarium_limit`; `aquarium_add` больше не принимает лимит аргументом, `aquarium_add_item` берёт его из базы, кабинет получает число через `aquarium_capacity` |
 | 78 | `78_unique_occupancy.sql` | занятость уникальных рыб канала — в том же ответе `fish_prepare` (`unique_occupied`): проверяются `inventory` и `aquarium` по списку id из конфига бота, второго запроса `hasInventoryItem` на заброс больше нет |
+| 80 | `80_aquarium_progression.sql` | жизнь аквариума без престижа: таблица `aquarium_state` (планктон, жемчуг, сытость, улучшения, время расчёта), RLS на чтение своих данных; прогресс рыбы — в `aquarium.meta.aq`; RPC `aquarium_settle`/`aquarium_feed`/`aquarium_upgrade` для бота и `aquarium_cabinet_status`/`aquarium_cabinet_feed`/`aquarium_cabinet_upgrade` для кабинета |
+| 81 | `81_aquarium_endgame.sql` | эндгейм-стоки жемчуга: счётчики `exchange_gold`/`exchange_day` в `aquarium_state` для обмена на золото с суточным лимитом; доп. места в аквариуме покупаются за жемчуг через `players.aquarium_extra_slots` (потолок 100 рыб); RPC `aquarium_aq_buy_slot`/`aquarium_aq_exchange` и обёртки `aquarium_cabinet_buy_slot`/`aquarium_cabinet_exchange` |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -168,6 +170,8 @@ node scripts/migrate.mjs --dry              # только показать сп
 76_aquarium_lock.sql
 77_aquarium_limit.sql
 78_unique_occupancy.sql
+80_aquarium_progression.sql
+81_aquarium_endgame.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен

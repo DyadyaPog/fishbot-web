@@ -102,6 +102,9 @@ begin
         return jsonb_build_object('ok', false, 'code', 'bad_request');
     end if;
 
+    /* Сначала начисляем производство по старому составу. */
+    perform public.aquarium_aq_tick(p_channel_id, p_user_id);
+
     -- «Последняя пойманная» — свежая по времени улова. По названию — имя
     -- из meta, иначе из справочника items, иначе item_id; сравнение без
     -- учёта регистра, поэтому «Окунь» и «окунь» — одна рыба.
@@ -206,6 +209,9 @@ begin
     if p_channel_id is null or p_user_id is null then
         return jsonb_build_object('ok', false, 'code', 'bad_request');
     end if;
+
+    /* Сначала начисляем производство по старому составу. */
+    perform public.aquarium_aq_tick(p_channel_id, p_user_id);
 
     -- Без названия — последняя добавленная (max(id)); с названием — свежая
     -- среди рыб с этим именем.
@@ -364,6 +370,9 @@ begin
         raise exception 'профиль не найден' using errcode = '42501';
     end if;
 
+    /* Сначала начисляем производство по старому составу. */
+    perform public.aquarium_aq_tick(p_channel_id, v_user);
+
     select i.* into v_row
       from inventory i
      where i.id = p_inventory_id
@@ -465,6 +474,9 @@ begin
     if v_user is null then
         raise exception 'профиль не найден' using errcode = '42501';
     end if;
+
+    /* Сначала начисляем производство по старому составу. */
+    perform public.aquarium_aq_tick(p_channel_id, v_user);
 
     select a.* into v_row
       from aquarium a

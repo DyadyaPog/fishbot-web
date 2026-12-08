@@ -118,6 +118,9 @@ begin
         return jsonb_build_object('ok', false, 'code', 'bad_request');
     end if;
 
+    /* Сначала начисляем производство по старому составу. */
+    perform public.aquarium_aq_tick(p_channel_id, p_user_id);
+
     v_limit := public.aquarium_limit(p_channel_id, p_user_id);
 
     -- «Последняя пойманная» — свежая по времени улова. По названию — имя
@@ -227,6 +230,10 @@ begin
     if v_user is null then
         raise exception 'профиль не найден' using errcode = '42501';
     end if;
+
+    /* Сначала начисляем производство по старому составу, иначе новая рыба
+       посчитается за прошедшее время, в котором её ещё не было. */
+    perform public.aquarium_aq_tick(p_channel_id, v_user);
 
     v_limit := public.aquarium_limit(p_channel_id, v_user);
 

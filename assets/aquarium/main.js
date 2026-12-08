@@ -438,6 +438,10 @@
             /* Размер сцены до создания рыб: иначе спавн идёт по дефолтным 800×600. */
             this.resizeTank();
             this.tooltip = document.getElementById('aquarium-tooltip');
+            /* Страховка: если флаг завис в true из-за сбоя загрузки спрайтов,
+               сбрасываем его, чтобы рыбы гарантированно отрисовались. */
+            this._loadingSprites = false;
+            this._pendingRows = null;
             this.applyRows(state.rows);
             this.setMode(state.mode);
             this.scale.on('resize', () => this.resizeTank());
@@ -519,33 +523,40 @@
                 return;
             }
             this._loadingSprites = true;
-            const toLoad = [];
-            for (const row of (rows || [])) {
-                const itemId = String((row && (row.itemId || row.item_id)) || '');
-                const rawSprite = (row && (row.spritePath || row.sprite_path)) || (itemId ? `fish-sprites/${itemId}.webp` : null);
-                const spritePath = rawSprite ? toStorageUrl(rawSprite) : null;
-                const key = itemId ? `aqua-sprite-${itemId}` : null;
-                if (key && spritePath && !this.textures.exists(key) && !this.failedSprites.has(key)) {
-                    const cachedUrl = await getCachedSpriteUrl(spritePath);
-                    if (cachedUrl) toLoad.push({ key, url: cachedUrl });
+            try {
+                const toLoad = [];
+                for (const row of (rows || [])) {
+                    const itemId = String((row && (row.itemId || row.item_id)) || '');
+                    const rawSprite = (row && (row.spritePath || row.sprite_path)) || (itemId ? `fish-sprites/${itemId}.webp` : null);
+                    const spritePath = rawSprite ? toStorageUrl(rawSprite) : null;
+                    const key = itemId ? `aqua-sprite-${itemId}` : null;
+                    if (key && spritePath && !this.textures.exists(key) && !this.failedSprites.has(key)) {
+                        let cachedUrl = null;
+                        try { cachedUrl = await getCachedSpriteUrl(spritePath); } catch (e) { cachedUrl = null; }
+                        if (cachedUrl) toLoad.push({ key, url: cachedUrl });
+                    }
                 }
-            }
-            const unique = [...new Map(toLoad.map((item) => [item.key, item])).values()];
-            if (!unique.length) this._loadingSprites = false;
-            if (unique.length) {
-                unique.forEach((item) => this.load.image(item.key, item.url));
-                this._pendingRows = rows;
-                const revokeUrls = unique.map((i) => i.url).filter((u) => /^blob:/i.test(u));
-                this.load.on('loaderror', (file) => { this.failedSprites.add(file.key); }, this);
-                this.load.once('complete', () => {
-                    revokeUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) {} });
-                    const pending = this._pendingRows;
-                    this._pendingRows = null;
+                const unique = [...new Map(toLoad.map((item) => [item.key, item])).values()];
+                if (!unique.length) {
                     this._loadingSprites = false;
-                    this.applyRows(pending);
-                });
-                this.load.start();
-                return;
+                } else {
+                    unique.forEach((item) => this.load.image(item.key, item.url));
+                    this._pendingRows = rows;
+                    const revokeUrls = unique.map((i) => i.url).filter((u) => /^blob:/i.test(u));
+                    this.load.on('loaderror', (file) => { this.failedSprites.add(file.key); }, this);
+                    this.load.once('complete', () => {
+                        revokeUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) {} });
+                        const pending = this._pendingRows;
+                        this._pendingRows = null;
+                        this._loadingSprites = false;
+                        if (pending) this.applyRows(pending);
+                    });
+                    this.load.start();
+                    return;
+                }
+            } catch (error) {
+                console.warn('[Аквариум] applyRows:', error && error.message);
+                this._loadingSprites = false;
             }
 
             const incoming = new Map((rows || []).map((row) => [String(row.id), row]));
@@ -1192,18 +1203,18 @@
                     circles.push({
                         x: fish.x,
                         y: fish.y + fish.length * u,
-                        r: Math.max(9, fish.length * 0.2)
+                        r: Math.max(9, fish.length * 0.22)
                     });
                 });
                 return circles;
             }
             const cos = Math.cos(fish.heading);
             const sin = Math.sin(fish.heading);
-            [0.38, 0.13, -0.13, -0.38].forEach((u) => {
+            [0.4, 0.15, -0.15, -0.4].forEach((u) => {
                 circles.push({
                     x: fish.x + cos * fish.length * u,
                     y: fish.y + sin * fish.length * u,
-                    r: Math.max(8, fish.length * 0.14)
+                    r: Math.max(8, fish.length * 0.18)
                 });
             });
             return circles;
@@ -1944,6 +1955,16 @@
         if (!game) return;
         resizeGameToHost();
     });
+
+    /* Сцена меняет ширину не только от окна: рядом появились улучшения,
+       вкладка переключается, панели перестраиваются. ResizeObserver держит
+       canvas ровно по размеру видимой сцены, без обрезки и пустых полей. */
+    if (window.ResizeObserver && stage) {
+        new ResizeObserver(() => {
+            if (!game || state.mode !== 'stage' || !stage.clientWidth || !stage.clientHeight) return;
+            resizeGameToHost();
+        }).observe(stage);
+    }
 
     if (!window.Phaser) {
         console.warn('[Аквариум] Phaser не загрузился: остаётся список рыб без сцены');

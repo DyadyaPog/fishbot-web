@@ -95,7 +95,9 @@ insert into public.migration_order (idx, filename) values
     (76, '75_announcements.sql'),
     (77, '76_aquarium_lock.sql'),
     (78, '77_aquarium_limit.sql'),
-    (79, '78_unique_occupancy.sql')
+    (79, '78_unique_occupancy.sql'),
+    (80, '80_aquarium_progression.sql'),
+    (81, '81_aquarium_endgame.sql')
 on conflict (idx) do update set filename = excluded.filename;
 
 -- Шаги, которых больше нет: их содержимое перенесено в более поздние файлы

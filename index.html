@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=optional" as="style">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=optional" rel="stylesheet">
-    <link rel="stylesheet" href="assets/style.css?v=11">
+    <link rel="stylesheet" href="assets/style.css?v=41">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%8E%A3%3C/text%3E%3C/svg%3E">
 </head>
 <body class="auth-pending">
@@ -213,27 +213,45 @@
             <div id="collection-frames"></div>
         </section>
 
-        <!-- АКВАРИУМ -->
+        <!-- АКВАРИУМ: сцена и улучшения рядом, рыбы — под ними -->
         <section id="aquarium" class="tab-content">
-            <div class="aquarium-layout">
-                <div class="aquarium-stage" id="aquarium-stage">
-                    <div class="aquarium-empty" id="aquarium-empty" hidden>
-                        Аквариум пуст. Перетащите рыбу из инвентаря или добавьте командой <code>!аквариум добавить</code>.
-                    </div>
-                    <div class="aquarium-drop-hint" id="aquarium-drop-hint" hidden>Отпустите — рыба поплывёт в аквариуме</div>
+            <div class="aquarium-main">
+            <div class="aquarium-stage" id="aquarium-stage">
+                <div class="aquarium-status" id="aquarium-status" hidden></div>
+                <div class="aquarium-empty" id="aquarium-empty" hidden>
+                    Аквариум пуст. Перетащите рыбу из инвентаря или добавьте командой <code>!аквариум добавить</code>.
                 </div>
+                <div class="aquarium-drop-hint" id="aquarium-drop-hint" hidden>Отпустите — рыба поплывёт в аквариуме</div>
+            </div>
+
+            <aside class="aquarium-upgrades-panel" id="aquarium-upgrades" hidden></aside>
+            </div>
+
+            <div class="aquarium-bottom">
                 <aside class="aquarium-list-panel" id="aquarium-panel">
                     <div class="panel-header">
-                        <div class="panel-title"><span class="panel-icon">🐠</span> В аквариуме</div>
+                        <div class="panel-title"><span class="panel-icon">🐠</span> Рыбы</div>
                         <span class="inventory-counter" id="aquarium-counter">0 / —</span>
                     </div>
-                    <ul class="aquarium-list" id="aquarium-list"></ul>
-                    <div class="aquarium-bag-header">
-                        <span><span class="panel-icon">📦</span> Рыбы в инвентаре</span>
-                        <span class="aquarium-bag-count" id="aquarium-bag-count">0</span>
+
+                    <div class="aq-fish-columns">
+                    <div class="aq-fish-group">
+                        <div class="aq-group-head">
+                            <span>В аквариуме</span>
+                        </div>
+                        <ul class="aquarium-list" id="aquarium-list"></ul>
                     </div>
-                    <ul class="aquarium-list aquarium-bag-list" id="aquarium-bag-list"></ul>
-                    <div class="aquarium-hint">Перетащите рыбу на сцену, а обратно — в список инвентаря.</div>
+
+                    <div class="aq-fish-group">
+                        <div class="aq-group-head">
+                            <span>Рыбы в сумке</span>
+                            <span class="aquarium-bag-count" id="aquarium-bag-count">0</span>
+                        </div>
+                        <ul class="aquarium-list aquarium-bag-list" id="aquarium-bag-list"></ul>
+                    </div>
+                    </div>
+
+                    <div class="aquarium-hint">Перетащите рыбу на сцену, а обратно — в список сумки.</div>
                 </aside>
             </div>
         </section>
@@ -317,10 +335,10 @@
     <!-- Версия supabase-js зафиксирована. При её обновлении пересчитайте integrity. -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js" integrity="sha384-AvQiDMZAVLda3VtAoU5MCfBz8pzXhteb2CiUJeKBmPlWzpXj1uJ96Km11+YuFNu/" crossorigin="anonymous"></script>
-    <script src="assets/aquarium/main.js?v=16"></script>
+    <script src="assets/aquarium/main.js?v=19"></script>
     <script src="assets/contract.js"></script>
     <script src="config.js"></script>
     <script src="assets/version.js"></script>
-    <script type="module" src="assets/app.js?v=10"></script>
+    <script type="module" src="assets/app.js?v=27"></script>
 </body>
 </html>

@@ -52,6 +52,9 @@ begin
         return jsonb_build_object('ok', false, 'code', 'bad_request');
     end if;
 
+    /* Сначала начисляем производство по старому составу. */
+    perform public.aquarium_aq_tick(p_channel_id, p_user_id);
+
     select a.* into v_row
       from aquarium a
       left join items it on it.id = a.item_id
@@ -150,6 +153,10 @@ begin
     if v_user is null then
         raise exception 'профиль не найден' using errcode = '42501';
     end if;
+
+    /* Сначала начисляем производство по старому составу, иначе убранная рыба
+       «исчезнет» из расчёта за прошедшее время, в котором она ещё была. */
+    perform public.aquarium_aq_tick(p_channel_id, v_user);
 
     select a.* into v_row
       from aquarium a

@@ -177,7 +177,7 @@ const DEMO_CHANNELS = [
             { item_id: 'bait_common_1', item_type: 'BAIT', name: 'Червь', rarity: 'common', quantity: 24, is_equipped: true, meta: 'Расходуется при забросе' },
             { item_id: 'bait_rare_1', item_type: 'BAIT', name: 'Светящаяся приманка', rarity: 'rare', quantity: 5, is_equipped: false, meta: 'Повышает шанс редкой рыбы' },
             { item_id: 'artifact_lucky_1', item_type: 'ARTIFACT', artifactType: 'luck', name: 'Амулет удачи', rarity: 'epic', quantity: 1, is_equipped: false, meta: '+12% к шансу сокровищ · не проклят', description: 'Дырявый, но рыбу почему-то притягивает.', effects: [{ type: 'rarity_bonus', target: 'treasure', value: 12 }, { type: 'cooldown_modifier', value: 0.85 }], cursed: false },
-            { item_id: 'fish_mythic_1', item_type: 'FISH', name: 'Лунный карп', rarity: 'mythic', quantity: 1, is_equipped: false, meta: 'Цена продажи: 4200 💰' },
+            { item_id: 'fish_mythic_1', item_type: 'FISH', name: 'Лунный карп', rarity: 'mythic', quantity: 1, is_equipped: false, weight: 12600, minWeight: 1000, maxWeight: 20000, price: 4200, fish_type: 'surface', aq: { meals: 32 }, meta: 'Цена продажи: 4200 💰' },
             { item_id: 'fish_trash_1', item_type: 'FISH', name: 'Старый сапог', rarity: 'trash', quantity: 3, is_equipped: false, meta: 'Цена продажи: 3 💰' },
             { item_id: 'fish_treasure_1', item_type: 'FISH', name: 'Затонувший сундук', rarity: 'treasure', quantity: 1, is_equipped: false, meta: 'Цена продажи: 900 💰' },
             { item_id: 'tonic_bite', item_type: 'CONSUMABLE', name: 'Настойка клёва', rarity: 'uncommon', quantity: 2, is_equipped: false, meta: 'Бафф на 25 мин', description: 'На 25 минут рыба клюёт заметнее, но пустых забросов становится больше.' },
@@ -222,8 +222,8 @@ const DEMO_CHANNELS = [
             { item_id: 'line_common_2', item_type: 'LINE', name: 'Леска новичка', rarity: 'common', type_modifiers: {"fish":1.04,"treasure":1.02,"trash":0.94,"empty":0.94}, rarity_modifiers: {"common":1,"uncommon":1,"rare":1.01,"epic":1.01,"legendary":1.01,"mythic":1.01}, quantity: 1, is_equipped: true, meta: 'Прочность 88 / 100' },
             { item_id: 'hook_common_2', item_type: 'HOOK', name: 'Крючок новичка', rarity: 'common', type_modifiers: {"fish":1.01,"treasure":1.01,"trash":0.98,"empty":0.98}, rarity_modifiers: {"common":0.96,"uncommon":0.98,"rare":1.04,"epic":1.08,"legendary":1.1,"mythic":1.12}, quantity: 1, is_equipped: true, meta: 'Прочность 92 / 100' },
             { item_id: 'bait_worm_2', item_type: 'BAIT', name: 'Червь', rarity: 'common', type_modifiers: {"fish":1.45,"trash":0.6,"treasure":1,"empty":0.45}, rarity_modifiers: {"common":0.95,"uncommon":1.05,"rare":1,"epic":1,"legendary":1,"mythic":1}, quantity: 7, is_equipped: true, meta: 'Расходуется при забросе' },
-            { item_id: 'fish_rare_2', item_type: 'FISH', name: 'Зеркальный карп', rarity: 'rare', quantity: 1, is_equipped: false, meta: 'Цена продажи: 74 💰' },
-            { item_id: 'fish_common_2', item_type: 'FISH', name: 'Окунь', rarity: 'common', quantity: 4, is_equipped: false, meta: 'Цена продажи: 9 💰' },
+            { item_id: 'fish_rare_2', item_type: 'FISH', name: 'Зеркальный карп', rarity: 'rare', quantity: 1, is_equipped: false, weight: 4200, minWeight: 500, maxWeight: 8000, price: 74, fish_type: 'midwater', aq: { meals: 21 }, meta: 'Цена продажи: 74 💰' },
+            { item_id: 'fish_common_2', item_type: 'FISH', name: 'Окунь', rarity: 'common', quantity: 4, is_equipped: false, weight: 350, minWeight: 100, maxWeight: 1000, price: 9, fish_type: 'midwater', aq: { meals: 2 }, meta: 'Цена продажи: 9 💰' },
             { item_id: 'elixir_insight', item_type: 'CONSUMABLE', name: 'Эликсир прозрения', rarity: 'uncommon', quantity: 1, is_equipped: false, meta: 'Бафф на 20 мин', description: 'На 20 минут опыт за улов растёт в полтора раза.' }
         ],
         buffs: [
@@ -496,6 +496,16 @@ function inventoryMetaText(row) {
     return parts.join(' · ');
 }
 
+/* Первое положительное число из перечисленных: вес рыбы приходит и
+   отдельным полем (демо), и из meta (строки из базы). */
+function firstNumber(...values) {
+    for (const value of values) {
+        const number = Number(value);
+        if (Number.isFinite(number) && number > 0) return number;
+    }
+    return 0;
+}
+
 function mapInventoryRow(row) {
     const item = itemMeta(row.item_id) || (row.items && typeof row.items === 'object' ? row.items : {});
     const rawMeta = (row.meta && typeof row.meta === 'object')
@@ -518,6 +528,21 @@ function mapInventoryRow(row) {
         sell_price: null,
         quantity: Number(row.quantity) || 1,
         is_equipped: Boolean(row.is_equipped),
+        /* Вес и прогресс рыбы: в сумке они лежат в meta, но карточке аквариума
+           нужны отдельными полями — иначе их пришлось бы разбирать из строки. */
+        weight: firstNumber(row.weight, rawMeta.weight),
+        minWeight: firstNumber(row.minWeight, rawMeta.minWeight, rawMeta.min_weight),
+        maxWeight: firstNumber(row.maxWeight, rawMeta.maxWeight, rawMeta.max_weight),
+        fishType: (row.fish_type || rawMeta.fish_type || rawMeta.fishType)
+            ? String(row.fish_type || rawMeta.fish_type || rawMeta.fishType)
+            : null,
+        aq: {
+            meals: Math.max(0, Math.floor(Number(
+                (row.aq && row.aq.meals) || (rawMeta.aq && rawMeta.aq.meals)
+            ) || 0))
+        },
+        createdAt: row.created_at || null,
+        unique: Boolean(row.unique || rawMeta.unique),
         /* Уникальные расходники (свиток очищения) помечаются в карточке. */
         is_unique: Boolean(item && item.is_unique),
         meta: inventoryMetaText(row),
@@ -563,6 +588,14 @@ function mapAquariumRow(row) {
         weight: Number.isFinite(weight) ? weight : 0,
         minWeight: Number.isFinite(minWeight) ? minWeight : 0,
         maxWeight: Number.isFinite(maxWeight) ? maxWeight : 0,
+        price: Number(rawMeta.price) || 0,
+        unique: Boolean(rawMeta.unique),
+        /* Прогресс рыбы (шаг 80): число кормлений. Размер считается по весу
+           относительно вида и по этим кормлениям, отдельно не хранится. */
+        aq: (function () {
+            const raw = (rawMeta.aq && typeof rawMeta.aq === 'object') ? rawMeta.aq : {};
+            return { meals: Math.max(0, Math.floor(Number(raw.meals) || 0)) };
+        })(),
         caughtAt: row.created_at || null,
         addedAt: row.added_at || null,
         locked: !!row.added_at && (new Date(row.added_at).getTime() + 12 * 60 * 60 * 1000 > Date.now())
@@ -714,12 +747,12 @@ async function loadChannel(channelId) {
         toast('Не удалось загрузить справочник предметов');
     }
 
-    const [inventory, catches, chances, buffs, aquarium, capacity] = await Promise.all([
+    const [inventory, catches, chances, buffs, aquarium, capacity, aqStatus] = await Promise.all([
         /* Справочник items подгружается отдельно и кэшируется локально,
            поэтому здесь только данные игрока — без join и без дублирования
            метаданных. */
         client.from('inventory')
-            .select('id,item_id,item_type,quantity,meta,is_equipped,expires_at')
+            .select('id,item_id,item_type,quantity,meta,is_equipped,expires_at,created_at')
             .eq('channel_id', channelId)
             .eq('user_id', state.userId)
             .order('item_type')
@@ -754,7 +787,9 @@ async function loadChannel(channelId) {
             .eq('user_id', state.userId)
             .order('id'),
         /* Предел рыб задаёт база (шаг 77): та же функция, что у бота. */
-        client.rpc('aquarium_capacity', { p_channel_id: Number(channelId) })
+        client.rpc('aquarium_capacity', { p_channel_id: Number(channelId) }),
+        /* Прогресс аквариума (шаг 80): таблицы может ещё не быть, канал не ломаем. */
+        client.rpc('aquarium_cabinet_status', { p_channel_id: Number(channelId) })
     ]);
 
     const error = inventory.error || catches.error;
@@ -785,6 +820,13 @@ async function loadChannel(channelId) {
         state.aquariumLimit = Number.isFinite(limit) && limit > 0
             ? limit
             : AQUARIUM_LIMIT_DEFAULT;
+    }
+
+    if (aqStatus.error) {
+        console.warn('aquarium_cabinet_status:', aqStatus.error.message);
+        channel.aquariumState = null;
+    } else {
+        channel.aquariumState = aqStatus.data || null;
     }
 
     if (chances.error) {
@@ -894,6 +936,9 @@ function showTab(name) {
     if (title) title.textContent = TITLES[name] || 'Кабинет';
 
     if (name === 'aquarium') {
+        const content = document.querySelector('.content');
+        if (content) content.scrollTop = 0;
+        window.scrollTo(0, 0);
         renderAquarium();
     } else if (name === 'shop') {
         openShopTab();
@@ -1232,7 +1277,8 @@ function startDemo() {
         ...channel,
         inventory: channel.inventory.map((item, i) => ({
             ...item,
-            id: `${channel.id}-${i}`
+            id: `${channel.id}-${i}`,
+            created_at: item.created_at || new Date(Date.now() - (i + 1) * 43 * 60000).toISOString()
         })),
         /* Демо-баффы: остаток считаем от входа в демо, чтобы таймер шёл. */
         buffs: (channel.buffs || []).map(({ minutesLeft, ...buff }) => ({
@@ -1242,7 +1288,8 @@ function startDemo() {
         caughtFish: new Set(index === 0
                              ? ['perch', 'pike', 'golden_carp']
              : ['perch', 'roach']),
-        aquarium: demoAquariumRows(index)
+        aquarium: demoAquariumRows(index),
+        aquariumState: demoAquariumState(index)
     }));
 
     state.aquariumLimit = AQUARIUM_LIMIT_DEFAULT;
@@ -1651,13 +1698,14 @@ function updateFeedbackCounter(...args) { return app.updateFeedbackCounter(...ar
 function renderFeedback(...args) { return app.renderFeedback(...args); }
 function submitFeedback(...args) { return app.submitFeedback(...args); }
 function demoAquariumRows(...args) { return app.demoAquariumRows(...args); }
+function demoAquariumState(...args) { return app.demoAquariumState(...args); }
 function renderAquarium(...args) { return app.renderAquarium(...args); }
 function bindAquarium(...args) { return app.bindAquarium(...args); }
 function removeAquariumFish(...args) { return app.removeAquariumFish(...args); }
 
 /* Общий объект для вкладок: живые объекты состояния и все хелперы ядра. */
 const app = {};
-Object.assign(app, { CONFIG, CONTRACT, SUPABASE_URL, SUPABASE_ANON_KEY, HAS_SDK, SUPABASE_READY, TWITCH_BADGE_URL, BOT_LOGIN, client, STORAGE_KEY, ITEMS_CACHE_KEY, ITEMS_CACHE_AT_KEY, ITEMS_CACHE_TTL, MAX_CATCHES, AQUARIUM_LIMIT_DEFAULT, FEEDBACK_MIN_CHARS, FEEDBACK_MAX_CHARS, FEEDBACK_MIN_WORDS, IMAGES_VERSION, ITEM_KIND_TO_TYPE, uiType, redirectUrl, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, DEMO_FISH, ITEM_TYPES, DEMO_CHANNELS, state, TITLES, RARITY_PAGE_KEYS, SHOP_KIND_DETAILS, DEMO_SHOP, el, esc, plural, clone, currentChannel, currentInventory, loadItemsCatalog, clearItemsCache, itemMeta, toast, setStatus, rememberChannel, savedChannel, formatMoney, relativeTime, formatDateTime, formatTimeLeft, inventoryMetaText, mapInventoryRow, mapAquariumRow, loadPlayer, refundTimer, attachSellPrices, scheduleRefundRefresh, loadChannel, refreshAllData, refreshSellPrices, showTab, renderAuthOnly, renderChannels, selectChannel, renderChip, RARITY_ORDER, IMAGE_CACHE_VERSION_KEY, imageCacheClearPromise, ensureImageCacheVersion, DEMO_FISH_IMAGES, storageUrl, fishImageUrl, showImageFallback, initCollectionImages, initAquariumImages, loadAquariumBg, FISH_IMAGE_DB, FISH_IMAGE_STORE, openFishImageDB, getCachedImage, setCachedImage, renderAll, startDemo, toggleDemo, clearSupabaseSessionStorage, logout, handleLogin, startSession, bind });
+Object.assign(app, { CONFIG, CONTRACT, SUPABASE_URL, SUPABASE_ANON_KEY, HAS_SDK, SUPABASE_READY, TWITCH_BADGE_URL, BOT_LOGIN, client, STORAGE_KEY, ITEMS_CACHE_KEY, ITEMS_CACHE_AT_KEY, ITEMS_CACHE_TTL, MAX_CATCHES, AQUARIUM_LIMIT_DEFAULT, FEEDBACK_MIN_CHARS, FEEDBACK_MAX_CHARS, FEEDBACK_MIN_WORDS, IMAGES_VERSION, ITEM_KIND_TO_TYPE, uiType, redirectUrl, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, DEMO_FISH, ITEM_TYPES, DEMO_CHANNELS, state, TITLES, demoAquariumState, RARITY_PAGE_KEYS, SHOP_KIND_DETAILS, DEMO_SHOP, el, esc, plural, clone, currentChannel, currentInventory, loadItemsCatalog, clearItemsCache, itemMeta, toast, setStatus, rememberChannel, savedChannel, formatMoney, relativeTime, formatDateTime, formatTimeLeft, inventoryMetaText, mapInventoryRow, mapAquariumRow, loadPlayer, refundTimer, attachSellPrices, scheduleRefundRefresh, loadChannel, refreshAllData, refreshSellPrices, showTab, renderAuthOnly, renderChannels, selectChannel, renderChip, RARITY_ORDER, IMAGE_CACHE_VERSION_KEY, imageCacheClearPromise, ensureImageCacheVersion, DEMO_FISH_IMAGES, storageUrl, fishImageUrl, showImageFallback, initCollectionImages, initAquariumImages, loadAquariumBg, FISH_IMAGE_DB, FISH_IMAGE_STORE, openFishImageDB, getCachedImage, setCachedImage, renderAll, startDemo, toggleDemo, clearSupabaseSessionStorage, logout, handleLogin, startSession, bind });
 
 /* Вкладки получают app и складывают в него свои функции. */
 Object.assign(app, createBotTab(app));
