@@ -228,8 +228,8 @@ immutable
 as $$
     select greatest(0, case s.stage
         when 3 then 0
-        when 2 then 100 - s.meals
-        when 1 then 20 - s.meals
+        when 2 then 100 - greatest(s.meals, 20)
+        when 1 then 20 - greatest(s.meals, 5)
         else 5 - s.meals
     end)
       from (
@@ -239,7 +239,7 @@ as $$
 $$;
 
 comment on function public.aquarium_aq_total_next(integer, integer) is
-    'Сколько кормлений осталось до следующей стадии с учётом веса.';
+    'Сколько кормлений осталось до следующей стадии с учётом веса; стадия от веса считается от своего нижнего порога.';
 
 -- ---------------------------------------------------------------------------
 -- Уровень одного улучшения из jsonb. Нет ключа — 0.

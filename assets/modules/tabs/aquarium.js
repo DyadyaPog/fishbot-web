@@ -207,12 +207,15 @@ export function createAquariumTab(app) {
         return Math.max(mealStage, base);
     }
 
+    /* Осталось кормлений до следующей стадии. Если стадию дал вес, а кормлений
+       ещё не было, считаем от нижнего порога текущей стадии: взрослая — от 20. */
     function mealsToNext(meals, stage) {
         const value = Math.max(0, Math.floor(Number(meals) || 0));
         const current = Math.min(3, Math.max(0, Math.floor(Number(stage) || 0)));
         if (current >= 3) return 0;
-        const threshold = STAGE_LIMITS[current].to + 1;
-        return Math.max(0, threshold - value);
+        const limit = STAGE_LIMITS[current];
+        const countedFrom = Math.max(value, limit.from);
+        return Math.max(0, limit.to + 1 - countedFrom);
     }
 
     /* Что улучшение даёт на текущем уровне — без похода в подсказку. */
