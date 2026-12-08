@@ -228,8 +228,8 @@ immutable
 as $$
     select greatest(0, case s.stage
         when 3 then 0
-        when 2 then 100 - greatest(s.meals, 20)
-        when 1 then 20 - greatest(s.meals, 5)
+        when 2 then 100 - (s.meals + case when coalesce(p_weight_stage, 0) >= 2 then 20 else 0 end)
+        when 1 then 20 - (s.meals + case when coalesce(p_weight_stage, 0) >= 1 then 5 else 0 end)
         else 5 - s.meals
     end)
       from (

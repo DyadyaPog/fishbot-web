@@ -223,14 +223,17 @@ export function createAquariumTab(app) {
     }
 
     /* Осталось кормлений до следующей стадии. Если стадию дал вес, а кормлений
-       ещё не было, считаем от нижнего порога текущей стадии: взрослая — от 20. */
-    function mealsToNext(meals, stage) {
+       ещё не было, считаем от нижнего порога текущей стадии: взрослая — от 20.
+       Вес даёт стартовый бонус к прогрессу, но каждое кормление всё равно
+       уменьшает остаток. */
+    function mealsToNext(meals, stage, weightStage = 0) {
         const value = Math.max(0, Math.floor(Number(meals) || 0));
         const current = Math.min(3, Math.max(0, Math.floor(Number(stage) || 0)));
         if (current >= 3) return 0;
         const limit = STAGE_LIMITS[current];
-        const countedFrom = Math.max(value, limit.from);
-        return Math.max(0, limit.to + 1 - countedFrom);
+        const ws = Math.min(3, Math.max(0, Math.floor(Number(weightStage) || 0)));
+        const boost = ws >= current ? limit.from : 0;
+        return Math.max(0, limit.to + 1 - (value + boost));
     }
 
     /* Что улучшение даёт на текущем уровне — без похода в подсказку. */
@@ -249,12 +252,16 @@ export function createAquariumTab(app) {
         }
     }
 
-    /* Прогресс внутри текущей фазы: 0 — только началась, 100 — пора расти. */
-    function stageProgress(meals, stage) {
+    /* Прогресс внутри текущей фазы: 0 — только началась, 100 — пора расти.
+       Вес даёт стартовый бонус, поэтому кормления сразу видны в прогрессе. */
+    function stageProgress(meals, stage, weightStage = 0) {
         const limit = STAGE_LIMITS[stage];
         if (!limit || limit.to == null) return 100;
         const span = limit.to + 1 - limit.from;
-        return Math.max(0, Math.min(100, Math.round(((meals - limit.from) / span) * 100)));
+        const ws = Math.min(3, Math.max(0, Math.floor(Number(weightStage) || 0)));
+        const boost = ws >= Math.min(3, Math.max(0, Math.floor(Number(stage) || 0))) ? limit.from : 0;
+        const effective = Math.max(0, Math.floor(Number(meals) || 0)) + boost;
+        return Math.max(0, Math.min(100, Math.round(((effective - limit.from) / span) * 100)));
     }
 
     /* Граммы в килограммы: 350 → 0.350 кг, 130000 → 130.0 кг. */
@@ -286,7 +293,7 @@ export function createAquariumTab(app) {
             meals,
             weightStage,
             stage,
-            next: mealsToNext(meals, stage),
+            next: mealsToNext(meals, stage, weightStage),
             caughtAt: row.caughtAt || row.createdAt || row.created_at || null,
             addedAt: row.addedAt || null,
             locked: source === 'aquarium' && Boolean(row.locked)
@@ -553,7 +560,7 @@ export function createAquariumTab(app) {
                     <span class="aq-phases">${phases}</span>
                     <span class="aq-fish-meals">${esc(mealsText)}</span>
                 </div>
-                <span class="aq-fish-bar" title="Прогресс до следующего размера"><i style="width:${stageProgress(fish.meals, fish.stage)}%"></i></span>
+                <span class="aq-fish-bar" title="Прогресс до следующего размера"><i style="width:${stageProgress(fish.meals, fish.stage, fish.weightStage)}%"></i></span>
             </div>
             <span class="aq-fish-actions">
                 ${source === 'aquarium' ? `<button class="aquarium-row-action aquarium-feed" type="button"
@@ -1022,7 +1029,7 @@ export function createAquariumTab(app) {
             rarity: fish.rarity,
             fed: {
                 name: fish.name,
-                mealsToNext: mealsToNext(after, afterStage),
+                mealsToNext: mealsToNext(after, afterStage, weightStage),
                 stageName: STAGE_NAMES[afterStage],
                 levelUp: afterStage > beforeStage
             }
