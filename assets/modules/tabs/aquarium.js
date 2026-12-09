@@ -656,6 +656,14 @@ export function createAquariumTab(app) {
         const satietyParts = [];
         if (filterLevel) satietyParts.push(`фильтр −${filterLevel * 8}% к расходу сытости`);
         if (counts.predator) satietyParts.push(`охотники −${TYPE_RULES.predator.satietySavePct}% на рыбу`);
+        /* Расход сытости в час: та же формула, что в demoSettle и в SQL. */
+        const satietyDrain = (1.5
+            + 0.3 * (fishRows.length - counts.predator)
+            + 0.3 * counts.predator * PREDATOR_SATIETY_FACTOR)
+            * (1 - 0.08 * filterLevel);
+        const satietyDrainTitle = `Сколько процентов сытости уходит за час: ${fishRows.length} рыб`
+            + (counts.predator ? `, из них охотников ${counts.predator}` : '')
+            + (filterLevel ? `; фильтр −${filterLevel * 8}%` : '');
         const offlineParts = [];
         if (pumpLevel) offlineParts.push(`насос +${pumpLevel} ч`);
         if (counts.bottom) offlineParts.push(`дно +${Math.floor(counts.bottom / TYPE_RULES.bottom.offlinePer)} ч`);
@@ -682,6 +690,7 @@ export function createAquariumTab(app) {
                     <span class="aq-satiety-label">Сытость</span>
                     <span class="aq-satiety-bar"><i style="width:${satiety}%"></i></span>
                     <span class="aq-satiety-value">${Math.round(satiety)}%</span>
+                    <span class="aq-satiety-drain" title="${esc(satietyDrainTitle)}">−${satietyDrain.toFixed(1)}%/ч</span>
                 </div>
             `;
 
@@ -747,17 +756,18 @@ export function createAquariumTab(app) {
                     </div>
                     <div class="aq-endgame-card">
                         <div class="aq-endgame-top">
-                            <span class="aq-endgame-title">💱 Жемчуг в золото</span>
-                            <span class="aq-endgame-value">${fmt(exchangeRate)} 💰 за 1 💎</span>
+                            <span class="aq-endgame-title">💱 Обмен: жемчуг → золото</span>
+                            <span class="aq-endgame-value">1 💎 = ${fmt(exchangeRate)} 💰</span>
                         </div>
-                        <span class="aq-endgame-caption">сегодня обменяно ${fmt(exchangeGold)} из ${fmt(exchangeCap)} 💰</span>
+                        <span class="aq-endgame-caption">сегодня обменяно на ${fmt(exchangeGold)} из ${fmt(exchangeCap)} 💰</span>
                         <div class="aq-endgame-row">
                             <input class="aq-endgame-input" id="aq-exchange-input" type="number" min="1" step="1"
                                 value="${exchangeDefault}" aria-label="Сколько жемчуга обменять"
+                                title="Сколько жемчуга обменять: 1 💎 = ${fmt(exchangeRate)} 💰"
                                 ${canExchange ? '' : 'disabled'}>
                             <button class="aq-endgame-btn" type="button" data-aq-exchange
                                 title="${canExchange ? 'Обменять жемчуг на золото' : 'Обменивать нечего или суточный лимит выбран'}"
-                                ${canExchange ? '' : 'disabled'}>Обменять</button>
+                                ${canExchange ? '' : 'disabled'}>Обменять 💎</button>
                         </div>
                     </div>
                 </div>

@@ -2665,6 +2665,13 @@ body:has(#aquarium.active) #setup-notice { display: none; }
     font-weight: 700;
 }
 
+.aq-hud-center .aq-satiety-drain {
+    color: #fca5a5;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: help;
+}
+
 .aquarium-hud-right {
     position: absolute;
     top: 0.85rem;

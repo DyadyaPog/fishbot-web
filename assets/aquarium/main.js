@@ -377,6 +377,7 @@
                 renderer: game ? game.renderer.type : null,
                 scene: Boolean(scene),
                 fish: scene ? scene.fish.length : 0,
+                wakes: scene && scene.wakes ? scene.wakes.length : 0,
                 highlight: state.highlightId,
                 size: scene ? [scene.scale.width, scene.scale.height] : null,
                 tank: scene ? scene.tank : null,
@@ -384,6 +385,7 @@
                     id: fish.id, x: Math.round(fish.x), y: Math.round(fish.y),
                     cx: Math.round(fish.container.x), cy: Math.round(fish.container.y),
                     vx: Math.round(fish.vx), vy: Math.round(fish.vy),
+                    trail: fish.trailPts ? fish.trailPts.length : 0,
                     visible: fish.container.visible,
                     bodyVisible: fish.body.visible,
                     bodyAlpha: fish.body.alpha,
@@ -827,13 +829,16 @@
         }
 
         pickTarget(fish) {
-            const p = fish.profile;
             const insetX = Math.min(this.tank.w * 0.12, fish.length * 0.6 + 8);
             const insetY = Math.min(this.tank.h * 0.12, fish.length * (fish.jelly ? 0.6 : 0.45) + 8);
             const minDistance = Math.max(
                 140,
                 Math.min(fish.length * 2.6, Math.min(this.tank.w, this.tank.h) * 0.5)
             );
+            /* Иногда цель лежит далеко за краем: рыба уходит за стекло и
+               выныривает с другой стороны (см. applyBounds). */
+            const crossing = Math.random() < 0.35;
+            const beyond = fish.length + 8 + Math.min(160, this.tank.w * 0.2);
             let tx = fish.x;
             let ty = fish.y;
             for (let attempt = 0; attempt < 16; attempt += 1) {
@@ -841,8 +846,12 @@
                     fish.lane + (Math.random() - 0.5) * 0.3));
                 const minY = this.tank.y + insetY;
                 const maxY = this.tank.y + this.tank.h - insetY;
-                tx = this.tank.x + insetX +
-                    Math.random() * Math.max(20, this.tank.w - insetX * 2);
+                tx = crossing
+                    ? (Math.random() < 0.5
+                        ? this.tank.x - beyond
+                        : this.tank.x + this.tank.w + beyond)
+                    : this.tank.x + insetX +
+                        Math.random() * Math.max(20, this.tank.w - insetX * 2);
                 ty = minY + (maxY - minY) * depth;
                 if (Math.hypot(tx - fish.x, ty - fish.y) > minDistance) break;
             }
@@ -850,7 +859,8 @@
             fish.ty = ty;
             fish.depthY = ty;
             fish.minDistance = minDistance;
-            fish.wanderTimer = 8 + Math.random() * 7;
+            /* Дорога через край длиннее: даём на неё больше времени. */
+            fish.wanderTimer = crossing ? 26 : 8 + Math.random() * 7;
         }
 
         setHover(fish) {
@@ -1162,9 +1172,9 @@
 
             fish.x += fish.vx * dt;
             fish.y += fish.vy * dt;
-            /* Зацикливание по горизонтали: выплытие справа — появление слева. */
-            if (fish.x > this.tank.x + this.tank.w) fish.x = this.tank.x;
-            else if (fish.x < this.tank.x) fish.x = this.tank.x + this.tank.w;
+            /* Горизонтальное зацикливание живёт в applyBounds: там рыба
+               успевает полностью уйти за стекло и возвращается с другой
+               стороны без рывка видимой позиции. */
 
             /* Голос за смену направления нужен только для turnHold. Сам
                корпус поворачиваем сразу к намерению, не дожидаясь, пока
@@ -1315,20 +1325,24 @@
         }
 
         applyBounds(fish) {
-            /* Голова должна быть на расстоянии корпуса от края, иначе хвост
-               уходит за стекло при развороте. */
-            const mx = fish.jelly ? 12 : fish.length * 0.5 + 5;
             const my = fish.jelly ? fish.length * 0.9 + 6 : fish.length * 0.22 + 5;
-            const minX = this.tank.x + mx;
-            const maxX = this.tank.x + this.tank.w - mx;
             const minY = this.tank.y + my;
             const maxY = this.tank.y + this.tank.h - my;
-            if (fish.x < minX) {
-                fish.x = minX;
-                fish.vx = Math.abs(fish.vx) * 0.35;
-            } else if (fish.x > maxX) {
-                fish.x = maxX;
-                fish.vx = -Math.abs(fish.vx) * 0.35;
+            /* Слева и справа аквариум зациклен: рыба уходит за стекло
+               целиком и появляется с другой стороны. */
+            const off = fish.length + 8;
+            const leftOut = this.tank.x - off;
+            const rightOut = this.tank.x + this.tank.w + off;
+            if (!fish.dragging) {
+                if (fish.x < leftOut) {
+                    fish.x = rightOut;
+                    fish.visualX = fish.x;
+                    this.pickTarget(fish);
+                } else if (fish.x > rightOut) {
+                    fish.x = leftOut;
+                    fish.visualX = fish.x;
+                    this.pickTarget(fish);
+                }
             }
             if (fish.y < minY) {
                 fish.y = minY;
@@ -1387,7 +1401,7 @@
                     fish.zone.setPosition(0, fish.length * 0.5);
                     fish.zone.setScale(1);
                 }
-                this.drawSpeedFx(fish, speed);
+                this.drawSpeedFx(fish, speed, dt);
                 return;
             }
 
@@ -1454,78 +1468,98 @@
                 fish.zone.setPosition(0, 0);
                 fish.zone.setScale(1);
             }
-            this.drawSpeedFx(fish, speed);
+            this.drawSpeedFx(fish, speed, dt);
         }
 
-        /* След за рыбой: мягкий сужающийся шлейф вдоль вектора движения.
-           Рисуем в мировых координатах, чтобы след совпадал с реальным
-           курсом, даже когда рыба уходит вверх или вниз. Несколько потоков
-           расходятся к хвосту, а пузырьки убывают по дистанции — так след
-           читается как вода, а не как набор одинаковых полос. */
-        drawSpeedFx(fish, speed) {
+        /* След за рыбой. Точки пишем в мировых координатах и держим 0.7 с:
+           след лежит на реальном пути, поэтому на повороте изгибается за
+           телом, а не поворачивается рывком. Частицы ставим не в центре
+           рыбы, а вдоль пути от хвоста и дальше назад. */
+        drawSpeedFx(fish, speed, dt = 0.016) {
             const g = this.speedFx;
+            if (!g) return;
+            if (!fish.trailPts) fish.trailPts = [];
             const k = fish.speedGlow;
-            if (!g || k < 0.035 || speed < 1) return;
-            const vx = fish.vx;
-            const vy = fish.vy;
-            const v = Math.hypot(vx, vy) || 1;
-            const nx = vx / v;
-            const ny = vy / v;
-            const px = -ny;
-            const py = nx;
-            const bx = fish.visualX - nx * fish.length * 0.18;
-            const by = fish.visualY - ny * fish.length * 0.18;
             const now = this.time.now || 0;
-            const lenPulse = 1 + 0.06 * Math.sin(now / 210 + fish.phase);
-            /* Длина зависит от скорости, но не схлопывается до нуля, чтобы
-               при замедлении частицы не казались бегущими обратно к рыбе. */
-            /* Длина следа не схлопывается при замедлении: иначе частицы
-               «едут» назад к рыбе. Интенсивность регулируется k/alpha. */
-            const len = (fish.length * 0.85 + Math.min(40, v * 0.08)) * lenPulse;
-            const flow = (now / 1000) * (0.45 + k * 1.0);
+            const pts = fish.trailPts;
 
-            /* Только мягкие частицы: без прямых линий и «блоков». Они бегут
-               по следу и рассеиваются к хвосту. */
-            const trailCount = 12;
-            for (let i = 0; i < trailCount; i += 1) {
-                const base = (i + 0.5) / trailCount;
-                const t = (base + flow * 0.15) % 1;
-                const side = (i % 2 === 0 ? -1 : 1) * (0.03 + 0.09 * (i % 4));
-                const d = len * (0.06 + t * 0.86);
-                const off = fish.length * side * (0.25 + t * 0.65) +
-                    Math.sin(now / 125 + i * 2.3) * fish.length * 0.018 * k;
-                const radius = Math.max(0.6, 1.6 * (1 - t) * k * (0.82 + 0.18 * Math.sin(now / 90 + i)));
-                const alpha = k * (0.40 - 0.30 * t) * (0.72 + 0.28 * Math.sin(now / 100 + i * 1.7));
-                if (alpha <= 0.01) continue;
-                g.fillStyle(i % 3 === 0 ? 0xfff6d6 : 0xeafcff, alpha);
+            fish.trailAcc = (fish.trailAcc || 0) + dt;
+            if (fish.trailAcc >= 0.016) {
+                fish.trailAcc = 0;
+                const last = pts[pts.length - 1];
+                const jump = last
+                    ? Math.hypot(fish.visualX - last.x, fish.visualY - last.y)
+                    : 0;
+                /* Перенос через край и рывок от перетаскивания рвут путь. */
+                if (jump > fish.length * 2.5) pts.length = 0;
+                pts.push({ x: fish.visualX, y: fish.visualY, k, t: now });
+                while (pts.length > 40) pts.shift();
+            }
+            while (pts.length && now - pts[0].t > 700) pts.shift();
+
+            if (k < 0.035 || speed < 1 || pts.length < 2) return;
+
+            /* Путь от новой точки назад с накопленной дистанцией. */
+            const path = [];
+            let dist = 0;
+            for (let i = pts.length - 1; i >= 0; i -= 1) {
+                if (i < pts.length - 1) {
+                    dist += Math.hypot(pts[i].x - pts[i + 1].x, pts[i].y - pts[i + 1].y);
+                }
+                path.push({ d: dist, x: pts[i].x, y: pts[i].y, k: pts[i].k });
+            }
+            const total = path[path.length - 1].d;
+            /* Тело занимает полдлины от центра: след начинается от хвоста. */
+            const start = fish.length * 0.5;
+            if (total <= start + 4) return;
+            const at = (d) => {
+                const target = Math.max(0, Math.min(total, d));
+                let i = 1;
+                while (i < path.length - 1 && path[i].d < target) i += 1;
+                const a = path[i - 1];
+                const b = path[i];
+                const span = b.d - a.d || 1;
+                const w = Math.max(0, Math.min(1, (target - a.d) / span));
+                return {
+                    x: a.x + (b.x - a.x) * w,
+                    y: a.y + (b.y - a.y) * w,
+                    k: a.k + (b.k - a.k) * w
+                };
+            };
+
+            /* 1. Искры по всему следу: у хвоста ярче и крупнее. */
+            const sparkCount = 14;
+            for (let i = 0; i < sparkCount; i += 1) {
+                const f = (i + 0.5) / sparkCount;
+                const p = at(start + (total - start) * f);
+                const strength = Math.min(k, Math.max(p.k, k * (1 - f * 0.7)));
+                const alpha = strength * (0.5 - 0.42 * f) *
+                    (0.78 + 0.22 * Math.sin(now / 100 + i * 1.7));
+                if (alpha <= 0.012) continue;
+                g.fillStyle(i % 4 === 0 ? 0xfff4cc : 0xffffff, alpha);
                 g.fillCircle(
-                    bx - nx * d + px * off,
-                    by - ny * d + py * off,
-                    radius
+                    p.x + Math.sin(now / 140 + i * 2.3) * 1.1,
+                    p.y + Math.cos(now / 160 + i * 1.9) * 1.1,
+                    Math.max(0.6, (1.7 - 1.2 * f) * strength)
                 );
             }
 
-            /* Более крупные и редкие пузырьки ближе к хвосту. */
-            const bubbleCount = 6;
-            for (let i = 0; i < bubbleCount; i += 1) {
-                const base = (i + 0.4) / bubbleCount;
-                const t = (base + flow * 0.12) % 1;
-                const side = (i % 2 === 0 ? -1 : 1) * (0.08 + 0.05 * (i % 3));
-                const d = len * (0.18 + t * 0.72);
-                const off = fish.length * side * (0.3 + t * 0.55) +
-                    Math.sin(now / 140 + i * 1.9) * fish.length * 0.02 * k;
-                const radius = Math.max(0.7, 1.3 * (1 - t * 0.7) * k);
-                const alpha = k * (0.34 - 0.24 * t) * (0.75 + 0.25 * Math.sin(now / 115 + i * 1.3));
-                if (alpha <= 0.01) continue;
+            /* 2. Крупные мягкие капли в первой половине следа. */
+            const dropCount = 6;
+            for (let i = 0; i < dropCount; i += 1) {
+                const f = ((i + 0.6) / dropCount) * 0.65;
+                const p = at(start + (total - start) * f);
+                const strength = Math.min(k, Math.max(p.k, k * (1 - f)));
+                const alpha = strength * (0.26 - 0.2 * f) *
+                    (0.75 + 0.25 * Math.sin(now / 120 + i * 1.3));
+                if (alpha <= 0.012) continue;
                 g.fillStyle(0xeafcff, alpha);
                 g.fillCircle(
-                    bx - nx * d + px * off,
-                    by - ny * d + py * off,
-                    radius
+                    p.x + Math.sin(now / 170 + i * 2.7) * 1.6,
+                    p.y + Math.cos(now / 190 + i * 2.2) * 1.6,
+                    Math.max(0.7, (2.3 - 1.5 * f) * strength)
                 );
             }
-
-            /* Свечение у тела убрано: оно читалось как большой пузырь. */
         }
 
         /* Тело обычной рыбы — изогнутая полоса, поэтому движение видно
@@ -1759,6 +1793,7 @@
         makeAmbience() {
             this.ambienceReady = true;
             this.bubblePool = [];
+            this.wakes = [];
             this.bubbleTimer = 0;
             this.bubblesMax = this.reduced ? 10 : 30;
             for (let i = 0; i < this.bubblesMax; i += 1) {
@@ -1851,6 +1886,67 @@
             });
         }
 
+        /* Пузырьки кильватерной струи. Двигаются сами, без твина: если
+           рыба сбавила ход или развернулась, они быстро гаснут и не летят
+           к ней. Скорость берём строго против курса. */
+        spawnWake(fish) {
+            const vx = fish.vx;
+            const vy = fish.vy;
+            const v = Math.hypot(vx, vy) || 1;
+            const nx = vx / v;
+            const ny = vy / v;
+            const px = -ny;
+            const py = nx;
+            const tailX = fish.visualX - nx * fish.length * 0.45;
+            const tailY = fish.visualY - ny * fish.length * 0.45;
+            const count = this.reduced ? 1 : 2;
+            for (let i = 0; i < count; i += 1) {
+                const side = (Math.random() - 0.5) * fish.length * 0.45;
+                const back = 26 + Math.random() * 22;
+                const sprite = this.add.image(
+                    tailX + px * side + (Math.random() - 0.5) * 4,
+                    tailY + py * side + (Math.random() - 0.5) * 4,
+                    'aqua-bubble'
+                );
+                sprite.setBlendMode(window.Phaser.BlendModes.ADD);
+                const life = 0.45 + Math.random() * 0.25;
+                this.wakes.push({
+                    sprite,
+                    owner: fish,
+                    vx: -nx * back,
+                    vy: -ny * back - 4,
+                    life,
+                    maxLife: life,
+                    alpha: 0.22 + Math.random() * 0.14,
+                    s0: 0.13,
+                    s1: 0.22 + Math.random() * 0.06
+                });
+            }
+        }
+
+        /* Кадровый шаг струи: пузырёк всегда уходит от рыбы и гаснет.
+           Как только рыба сбросила скорость — его жизнь обрезается. */
+        updateWakes(dt) {
+            if (!this.wakes || !this.wakes.length) return;
+            this.wakes = this.wakes.filter((w) => {
+                w.life -= dt;
+                const owner = w.owner;
+                const ownerFast = owner &&
+                    Math.hypot(owner.vx, owner.vy) > owner.profile.cruise * 0.8;
+                if (!ownerFast) w.life = Math.min(w.life, 0.12);
+                if (w.life <= 0) {
+                    w.sprite.destroy();
+                    return false;
+                }
+                const k = w.life / w.maxLife;
+                w.sprite.x += w.vx * dt;
+                w.sprite.y += w.vy * dt;
+                w.sprite.setAlpha(w.alpha * k);
+                w.sprite.setScale(w.s0 + (w.s1 - w.s0) * (1 - k));
+                return true;
+            });
+        }
+
         updateAmbience(dt, time) {
             if (!this.ambienceReady) return;
             this.bubbleTimer -= dt;
@@ -1879,7 +1975,9 @@
                 item.offsetX += (repelX - item.offsetX) * Math.min(1, 8 * dt);
                 item.offsetY += (repelY - item.offsetY) * Math.min(1, 8 * dt);
 
-                item.sprite.y -= (item.vy - item.offsetY * 8) * dt;
+                /* Пузырёк всегда идёт вверх: сильное отталкивание от рыб
+                   не должно тянуть его вниз, к рыбе. */
+                item.sprite.y -= Math.max(8, item.vy - item.offsetY * 8) * dt;
                 /* Более органичное покачивание: сумма двух синусов и
                    горизонтальный дрейф, без резких скачков. */
                 item.sprite.x = item.baseX +
@@ -1921,33 +2019,15 @@
                 mote.sprite.setAlpha(0.07 + 0.05 * Math.sin(time / 900 + mote.phase));
             });
 
-            /* След за быстрой рыбой. */
+            /* Пузырьки в кильватерной струе быстрой рыбы. */
             this.trailTimer -= dt;
-            if (this.trailTimer <= 0 && !this.reduced) {
-                this.trailTimer = 0.35;
+            if (this.trailTimer <= 0) {
+                this.trailTimer = this.reduced ? 0.5 : 0.16;
                 const fast = this.fish.find((fish) => !fish.dragging &&
-                    Math.hypot(fish.vx, fish.vy) > fish.profile.cruise * 1.35);
-                if (fast) {
-                    const tailX = fast.x - Math.cos(fast.heading) * fast.length * 0.5;
-                    const tailY = fast.y - Math.sin(fast.heading) * fast.length * 0.5;
-                    const bubble = this.add.image(
-                        tailX + (Math.random() - 0.5) * 8,
-                        tailY + (Math.random() - 0.5) * 8,
-                        'aqua-bubble'
-                    );
-                    bubble.setScale(0.24 + Math.random() * 0.22);
-                    bubble.setAlpha(0.32);
-                    this.tweens.add({
-                        targets: bubble,
-                        x: bubble.x + (Math.random() - 0.5) * 10,
-                        y: bubble.y - 18 - Math.random() * 10,
-                        alpha: 0,
-                        scale: 0.1,
-                        duration: 700 + Math.random() * 400,
-                        onComplete: () => bubble.destroy()
-                    });
-                }
+                    Math.hypot(fish.vx, fish.vy) > fish.profile.cruise * 1.25);
+                if (fast) this.spawnWake(fast);
             }
+            this.updateWakes(dt);
         }
     }
 
