@@ -6,6 +6,11 @@
 // база через RPC. В демо-режиме те же формулы повторяются локально, чтобы
 // механику можно было проверить без сети и без базы.
 
+import {
+    TYPE_RULES, TYPE_KEYS, TROPHY_PEARL_MULT, FEED_PRICE_FACTOR, PREDATOR_SATIETY_FACTOR,
+    pearlCoef, typeEffectLabel, typeMods
+} from '../aquarium-types.js';
+
 export function createAquariumTab(app) {
     const { SUPABASE_READY, client, AQUARIUM_LIMIT_DEFAULT, RARITY, RARITY_LABELS, DEMO_FISH, state, el, esc, currentChannel, itemMeta, toast, relativeTime, formatDateTime, formatTimeLeft, loadChannel, fishImageUrl, initAquariumImages, loadAquariumBg, renderAll, shortError, sellItem } = app;
 
@@ -13,9 +18,9 @@ export function createAquariumTab(app) {
     const STAGE_NAMES = ['малёк', 'подросток', 'взрослая', 'трофей'];
     const STAGE_LIMITS = [
         { from: 0, to: 4 },
-        { from: 5, to: 19 },
-        { from: 20, to: 99 },
-        { from: 100, to: null }
+        { from: 5, to: 9 },
+        { from: 10, to: 39 },
+        { from: 40, to: null }
     ];
     const FEED_BASE_COST = 100;
     const FEED_RARITY_EXTRA = {
@@ -29,15 +34,15 @@ export function createAquariumTab(app) {
 
     /* Эндгейм: дополнительные места и обмен жемчуга на золото — те же числа,
        что в SQL aquarium_aq_slot_cost и aquarium_aq_exchange_rate/cap. */
-    const SLOT_BASE_COST = 100000;
-    const SLOT_GROWTH = 1.25;
-    const SLOT_MAX = 90;
+    const SLOT_BASE_COST = 500;
+    const SLOT_GROWTH = 1.15;
+    const SLOT_MAX = 20;
     const EXCHANGE_RATE = 10;
     const EXCHANGE_CAP = 50000;
 
     function slotCostFor(owned) {
         const slots = Math.max(0, Math.floor(Number(owned) || 0));
-        return Math.round(SLOT_BASE_COST * Math.pow(SLOT_GROWTH, slots) / 1000) * 1000;
+        return Math.round(SLOT_BASE_COST * Math.pow(SLOT_GROWTH, slots));
     }
 
     function todayKey() {
@@ -55,9 +60,16 @@ export function createAquariumTab(app) {
     }
 
     /* Цена кормления — те же числа, что в SQL aquarium_aq_feed_cost. */
-    function feedCostFor(rarity) {
+    function feedCostFor(rarity, discount = false) {
         const key = String(rarity || 'common').toLowerCase();
-        return FEED_BASE_COST + (FEED_RARITY_EXTRA[key] || 0);
+        const base = FEED_BASE_COST + (FEED_RARITY_EXTRA[key] || 0);
+        return Math.max(1, Math.round(base * (discount ? FEED_PRICE_FACTOR : 1)));
+    }
+
+    /* Труженик в аквариуме удешевляет любое кормление на 10% — как в SQL. */
+    function hasMidwater(fish) {
+        return (fish || []).some((row) =>
+            String(row && (row.fishType || row.fish_type) || '').toLowerCase() === 'midwater');
     }
 
     /* Планктон в час от одной рыбы: 5 плюс 1 за ступень редкости —
@@ -84,7 +96,7 @@ export function createAquariumTab(app) {
     /* Общие формулы демо-режима: один источник истины для settle и rates. */
     function demoPlanktonPerHour(fish, levels) {
         const stats = typeStats(fish);
-        const flat = 2 * stats.counts.surface - stats.counts.predator;
+        const flat = stats.planktonFlat;
         return Math.max(0,
             (planktonBaseFor(fish) * (1 + 0.25 * levels.feeder) + flat) * stats.eelMult
         ) * stats.jellyMult;
@@ -92,50 +104,20 @@ export function createAquariumTab(app) {
 
     function demoPearlsPerHour(fish, levels) {
         const stats = typeStats(fish);
-        return stats.pearlUnits * (1 + 0.20 * levels.light)
-            * stats.ambushMult * stats.eelMult;
+        return stats.pearlUnits * (1 + 0.20 * levels.light) * stats.ambushMult;
     }
 
-    /* Роли типов рыб: те же ключи, что в fish_type и в Phaser. */
-    const FISH_TYPE_LABELS = {
-        surface: 'собиратель',
-        midwater: 'труженик',
-        bottom: 'фильтратор',
-        predator: 'охотник',
-        ambush: 'хранитель',
-        eel: 'энергетик',
-        drift: 'глубинный',
-        jelly: 'экзот'
-    };
-
-    /* Вклад типов — те же числа, что в SQL (aquarium_aq_pearl_coef и формулы). */
-    const FISH_TYPE_EFFECTS = {
-        surface: { label: '💎 ×0.8, +2 🦠/ч' },
-        midwater: { label: '💎 ×1.0' },
-        bottom: { label: '💎 ×1.2, +1 ч оффлайна за 3' },
-        predator: { label: '💎 ×0.7, −1 🦠/ч, +3% мутация' },
-        ambush: { label: '💎 ×1.5, +1% за вид' },
-        eel: { label: '+5% темп (до +100%)' },
-        drift: { label: '+1% гены (до +20%)' },
-        jelly: { label: '+5% 🦠' }
-    };
-
-    const PEARL_COEF = {
-        surface: 0.8,
-        midwater: 1,
-        bottom: 1.2,
-        predator: 0.7,
-        ambush: 1.5,
-        eel: 1,
-        drift: 1,
-        jelly: 1
-    };
+    /* Роли и подписи типов — из одного списка aquarium-types.js. */
+    const FISH_TYPE_LABELS = Object.fromEntries(
+        TYPE_KEYS.map((key) => [key, TYPE_RULES[key].role])
+    );
+    const FISH_TYPE_EFFECTS = Object.fromEntries(
+        TYPE_KEYS.map((key) => [key, { label: typeEffectLabel(key) }])
+    );
 
     function typeCounts(fish) {
-        const counts = {
-            surface: 0, midwater: 0, bottom: 0, predator: 0,
-            ambush: 0, eel: 0, drift: 0, jelly: 0
-        };
+        const counts = {};
+        TYPE_KEYS.forEach((key) => { counts[key] = 0; });
         (fish || []).forEach((row) => {
             const type = String(row && (row.fishType || row.fish_type) || '').toLowerCase();
             if (counts[type] != null) counts[type] += 1;
@@ -148,7 +130,10 @@ export function createAquariumTab(app) {
         const adults = (fish || []).filter((row) => stageOf(row.aq && row.aq.meals, weightStageOf(row)) >= 2);
         const pearlUnits = adults.reduce((sum, row) => {
             const type = String(row && (row.fishType || row.fish_type) || '').toLowerCase();
-            return sum + (PEARL_COEF[type] || 1);
+            /* Трофей даёт +50% жемчуга — как в SQL. */
+            const trophy = stageOf(row.aq && row.aq.meals, weightStageOf(row)) >= 3
+                ? TROPHY_PEARL_MULT : 1;
+            return sum + pearlCoef(type) * trophy;
         }, 0);
         const species = new Set((fish || [])
             .map((row) => row && (row.itemId || row.item_id))
@@ -158,12 +143,7 @@ export function createAquariumTab(app) {
             adults: adults.length,
             species,
             pearlUnits,
-            eelMult: 1 + Math.min(0.05 * counts.eel, 1),
-            jellyMult: 1 + 0.05 * counts.jelly,
-            ambushMult: counts.ambush > 0 ? 1 + 0.01 * species : 1,
-            mutationPct: 3 * counts.predator,
-            genePct: Math.min(20, counts.drift),
-            offlineBonus: Math.floor(counts.bottom / 3)
+            ...typeMods(counts, species)
         };
     }
 
@@ -182,10 +162,10 @@ export function createAquariumTab(app) {
        присылает база в ответе aquarium_cabinet_status. */
     const UPGRADE_ORDER = ['feeder', 'filter', 'light', 'pump'];
     const UPGRADE_DEFS = {
-        feeder: { title: 'Кормушка', base: 50, gold: 500, growth: 1.55, max: 20, effect: '+25% планктона за уровень' },
-        filter: { title: 'Фильтр', base: 75, gold: 750, growth: 1.55, max: 10, effect: 'Сытость падает на 6% медленнее за уровень' },
-        light: { title: 'Свет', base: 100, gold: 1000, growth: 1.45, max: 20, effect: '+20% жемчуга за уровень' },
-        pump: { title: 'Насос', base: 150, gold: 1500, growth: 1.50, max: 22, effect: '+1 час оффлайна за уровень' }
+        feeder: { title: 'Кормушка', base: 50, gold: 500, growth: 1.35, max: 10, effect: '+25% планктона за уровень' },
+        filter: { title: 'Фильтр', base: 75, gold: 750, growth: 1.35, max: 10, effect: 'Сытость падает на 8% медленнее за уровень' },
+        light: { title: 'Свет', base: 100, gold: 1000, growth: 1.35, max: 10, effect: '+20% жемчуга за уровень' },
+        pump: { title: 'Насос', base: 150, gold: 1500, growth: 1.35, max: 10, effect: '+1 час оффлайна за уровень' }
     };
 
     /* Короткая подпись «что даёт» — одна на демо и на данные из базы. */
@@ -216,8 +196,8 @@ export function createAquariumTab(app) {
         const value = Math.max(0, Math.floor(Number(meals) || 0));
         const base = Math.min(3, Math.max(0, Math.floor(Number(weightStage) || 0)));
         let mealStage = 0;
-        if (value >= 100) mealStage = 3;
-        else if (value >= 20) mealStage = 2;
+        if (value >= 40) mealStage = 3;
+        else if (value >= 10) mealStage = 2;
         else if (value >= 5) mealStage = 1;
         return Math.max(mealStage, base);
     }
@@ -242,11 +222,11 @@ export function createAquariumTab(app) {
             case 'feeder':
                 return level ? `Сейчас: +${level * 25}% планктона` : 'Сейчас: без бонуса';
             case 'filter':
-                return level ? `Сейчас: сытость падает на ${level * 6}% медленнее` : 'Сейчас: без бонуса';
+                return level ? `Сейчас: сытость падает на ${level * 8}% медленнее` : 'Сейчас: без бонуса';
             case 'light':
                 return level ? `Сейчас: +${level * 20}% жемчуга` : 'Сейчас: без бонуса';
             case 'pump':
-                return `Сейчас: ${Math.min(24, 2 + level)} ч оффлайна`;
+                return `Сейчас: ${Math.min(24, 4 + level)} ч оффлайна`;
             default:
                 return '';
         }
@@ -346,19 +326,22 @@ export function createAquariumTab(app) {
         const now = Date.now();
         const last = new Date(aq.lastTickAt || now).getTime();
         const levels = demoLevels(aq);
-        const cap = Math.min(24, 2 + levels.pump);
-        const elapsed = Math.min(cap, Math.max(0, (now - last) / 3600000));
         const fish = Array.isArray(channel.aquarium) ? channel.aquarium : [];
         const count = fish.length;
-        const factor = 0.25 + 0.75 * (Number(aq.satiety) || 0) / 100;
         const stats = typeStats(fish);
+        const cap = Math.min(24, 4 + levels.pump + stats.offlineBonus);
+        const elapsed = Math.min(cap, Math.max(0, (now - last) / 3600000));
+        const factor = 0.25 + 0.75 * (Number(aq.satiety) || 0) / 100;
         const plankton = demoPlanktonPerHour(fish, levels);
 
         aq.plankton = (Number(aq.plankton) || 0) + plankton * factor * elapsed;
         aq.pearls = (Number(aq.pearls) || 0)
             + demoPearlsPerHour(fish, levels) * factor * elapsed;
+        /* Охотник ест меньше: его доля расхода — 0.3 × скидка из aquarium-types.js. */
+        const predators = stats.counts.predator;
         aq.satiety = Math.max(0, (Number(aq.satiety) || 0)
-            - (2 + 1.2 * count) * (1 - 0.06 * levels.filter) * elapsed);
+            - (1.5 + 0.3 * (count - predators) + 0.3 * predators * PREDATOR_SATIETY_FACTOR)
+              * (1 - 0.08 * levels.filter) * elapsed);
         aq.lastTickAt = new Date(now).toISOString();
         return aq;
     }
@@ -486,7 +469,7 @@ export function createAquariumTab(app) {
         const aria = source === 'aquarium' ? 'Убрать рыбу в инвентарь' : 'Запустить рыбу в аквариум';
 
         const channel = currentChannel();
-        const feedCost = feedCostFor(fish.rarity);
+        const feedCost = feedCostFor(fish.rarity, hasMidwater(channel && channel.aquarium));
         const canFeed = source === 'aquarium'
             && Boolean(channel && channel.aquariumState)
             && Number(channel.aquariumState.plankton) >= feedCost;
@@ -632,7 +615,7 @@ export function createAquariumTab(app) {
         const filterLevel = Number(info.filter && info.filter.level) || 0;
         const pumpLevel = Number(info.pump && info.pump.level) || 0;
         const basePlankton = planktonBaseFor(fishRows);
-        const flatPlankton = 2 * counts.surface - counts.predator;
+        const flatPlankton = stats.planktonFlat;
         const actualPlankton = Math.max(0,
             (basePlankton * (1 + 0.25 * feederLevel) + flatPlankton) * stats.eelMult
         ) * stats.jellyMult;
@@ -640,31 +623,32 @@ export function createAquariumTab(app) {
             ? Math.round((actualPlankton / basePlankton - 1) * 100)
             : 0;
         const actualPearls = stats.pearlUnits * (1 + 0.20 * lightLevel)
-            * stats.ambushMult * stats.eelMult;
+            * stats.ambushMult;
         const pearlsPct = stats.adults > 0
             ? Math.round((actualPearls / stats.adults - 1) * 100)
             : 0;
-        const satietySavePct = Math.round(0.06 * filterLevel * 100);
+        const satietySavePct = Math.round(0.08 * filterLevel * 100);
         const productionPct = Math.round((0.25 + 0.75 * satiety / 100) * 100);
-        const offlineHours = Math.min(24, 2 + pumpLevel + stats.offlineBonus);
+        const offlineHours = Math.min(24, 4 + pumpLevel + stats.offlineBonus);
         const planktonParts = [];
         if (feederLevel) planktonParts.push(`кормушка +${feederLevel * 25}%`);
-        if (counts.surface) planktonParts.push(`собиратели +${2 * counts.surface} 🦠/ч`);
-        if (counts.predator) planktonParts.push(`охотники −${counts.predator} 🦠/ч`);
-        if (counts.eel) planktonParts.push(`энергетики +${Math.min(100, counts.eel * 5)}% к планктону`);
-        if (counts.jelly) planktonParts.push(`экзоты +${counts.jelly * 5}% к планктону`);
+        if (counts.surface) planktonParts.push(`собиратели +${stats.planktonFlat} 🦠/ч`);
+        if (counts.eel) planktonParts.push(`энергетики +${Math.min(TYPE_RULES.eel.planktonCapPct, counts.eel * TYPE_RULES.eel.planktonPct)}% к планктону`);
+        if (counts.jelly) planktonParts.push(`экзоты +${counts.jelly * TYPE_RULES.jelly.planktonPct}% к планктону`);
         const pearlParts = [];
         if (lightLevel) pearlParts.push(`свет +${lightLevel * 20}% к жемчугу`);
-        if (counts.surface) pearlParts.push('собиратели ×0.8 к жемчугу');
-        if (counts.bottom) pearlParts.push('фильтраторы ×1.2 к жемчугу');
-        if (counts.predator) pearlParts.push('охотники ×0.7 к жемчугу');
-        if (counts.ambush) pearlParts.push('хранители ×1.5 к жемчугу', `хранители +${stats.species}% за виды`);
-        if (counts.eel) pearlParts.push(`энергетики +${Math.min(100, counts.eel * 5)}% к жемчугу`);
+        TYPE_KEYS.forEach((key) => {
+            const rule = TYPE_RULES[key];
+            if (counts[key] && rule.pearl !== 1) pearlParts.push(`${rule.role} ×${rule.pearl} к жемчугу`);
+        });
+        if (counts.ambush) pearlParts.push(`хранители +${Math.min(TYPE_RULES.ambush.speciesCapPct, stats.species * TYPE_RULES.ambush.speciesPct)}% за виды`);
         const satietyParts = [];
-        if (filterLevel) satietyParts.push(`фильтр −${filterLevel * 6}% к расходу сытости`);
+        if (filterLevel) satietyParts.push(`фильтр −${filterLevel * 8}% к расходу сытости`);
+        if (counts.predator) satietyParts.push(`охотники −${TYPE_RULES.predator.satietySavePct}% на рыбу`);
         const offlineParts = [];
         if (pumpLevel) offlineParts.push(`насос +${pumpLevel} ч`);
-        if (stats.offlineBonus) offlineParts.push(`дно +${stats.offlineBonus} ч (за ${counts.bottom} рыб)`);
+        if (counts.bottom) offlineParts.push(`дно +${Math.floor(counts.bottom / TYPE_RULES.bottom.offlinePer)} ч`);
+        if (counts.drift) offlineParts.push(`глубина +${Math.floor(counts.drift / TYPE_RULES.drift.offlinePer)} ч`);
         const signed = (value) => `${value > 0 ? '+' : ''}${value}%`;
 
         if (status) {
@@ -679,8 +663,6 @@ export function createAquariumTab(app) {
                     <div class="aq-mod-row">
                         <span class="aq-mod" title="Итоговый бонус к планктону: кормушка и типы рыб&#10;${planktonParts.join(' · ')}">🦠 Планктон ${signed(planktonPct)}</span>
                         <span class="aq-mod" title="Итоговый бонус к жемчугу: свет и типы рыб&#10;${pearlParts.join(' · ')}">💎 Жемчуг ${signed(pearlsPct)}</span>
-                        ${stats.mutationPct > 0 ? `<span class="aq-mod is-muted" title="Задел: механики мутаций пока нет&#10;охотники: +${stats.mutationPct}%">🧬 Мутация +${stats.mutationPct}%</span>` : ''}
-                        ${stats.genePct > 0 ? `<span class="aq-mod is-muted" title="Задел: механики генов пока нет&#10;глубинные: +${stats.genePct}%">🧬 Гены +${stats.genePct}%</span>` : ''}
                         <span class="aq-mod is-muted" title="Темп производства с поправкой на текущую сытость&#10;при сытости ${Math.round(satiety)}%">⏳ Темп ${productionPct}%</span>
                     </div>
                 </div>
@@ -732,7 +714,7 @@ export function createAquariumTab(app) {
             panel.innerHTML = `
                 <div class="aq-status-pill">
                     <span title="Сколько рыб уже дают жемчуг">👥 Взрослых ${adults}/${fishRows.length}</span>
-                    <span title="Сколько часов оффлайна покрывает аквариум: база, насос и донные рыбы\n${offlineParts.length ? offlineParts.join(' · ') : 'база 2 ч'}">🌙 Оффлайн ${offlineHours} ч</span>
+                    <span title="Сколько часов оффлайна покрывает аквариум: база, насос, донные и глубинные рыбы\n${offlineParts.length ? offlineParts.join(' · ') : 'база 4 ч'}">🌙 Оффлайн ${offlineHours} ч</span>
                     <button type="button" class="aq-refresh-btn" data-action="refresh-all" title="Обновить данные">↻</button>
                 </div>
                 <div class="aq-panel-head">
@@ -1008,7 +990,7 @@ export function createAquariumTab(app) {
         if (!aq) return { ok: false, code: 'no_state' };
         const fish = (channel.aquarium || []).find((row) => String(row.id) === String(aquariumId));
         if (!fish) return { ok: false, code: 'not_found' };
-        const cost = feedCostFor(fish.rarity);
+        const cost = feedCostFor(fish.rarity, hasMidwater(channel.aquarium));
         if ((Number(aq.plankton) || 0) < cost) {
             return { ok: false, code: 'no_food', plankton: Number(aq.plankton) || 0, cost, rarity: fish.rarity };
         }
@@ -1020,7 +1002,7 @@ export function createAquariumTab(app) {
         const afterStage = stageOf(after, weightStage);
         fish.aq = { meals: after };
         aq.plankton = (Number(aq.plankton) || 0) - cost;
-        aq.satiety = Math.min(100, (Number(aq.satiety) || 0) + 20);
+        aq.satiety = Math.min(100, (Number(aq.satiety) || 0) + 25);
 
         return {
             ok: true,

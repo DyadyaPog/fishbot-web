@@ -4,9 +4,10 @@
 -- Модель простая и предсказуемая:
 --   * аквариум производит планктон; чем больше рыб, тем быстрее;
 --   * взрослые рыбы (stage >= 2) дают жемчуг;
---   * кормление стоит 100 планктона плюс надбавка за редкость, добавляет
---     рыбе одно «кормление» и +20 сытости; размер зависит от веса внутри вида
---     и от 5/20/100 кормлений;
+--   * кормление стоит 100 планктона плюс надбавка за редкость (на 10%
+--     дешевле, если в аквариуме есть труженик), добавляет рыбе одно
+--     «кормление» и +25 сытости; размер зависит от веса внутри вида
+--     и от 5/10/40 кормлений; трофей даёт +50% жемчуга;
 --   * жемчуг и золото покупают постоянные улучшения: кормушка, фильтр, свет, насос.
 --
 -- Сытость падает со временем: при высокой сытости производство идёт быстрее,
@@ -14,7 +15,8 @@
 -- аквариум не «умирает» от долгого отсутствия.
 --
 -- Всё время считает база: клиент не присылает ни суммы, ни прошедшее время.
--- Оффлайн ограничен: 2 часа + 1 час за уровень насоса, не больше 24 часов.
+-- Оффлайн ограничен: 4 часа + 1 час за уровень насоса + донные и глубинные
+-- рыбы, не больше 24 часов.
 --
 -- Тела внутренних функций закрыты от всех ролей: их вызывают только
 -- security definer-обёртки ниже, которые сами проверяют владельца.
@@ -30,8 +32,8 @@ language sql
 immutable
 as $$
     select case
-        when coalesce(p_meals, 0) >= 100 then 3
-        when coalesce(p_meals, 0) >= 20 then 2
+        when coalesce(p_meals, 0) >= 40 then 3
+        when coalesce(p_meals, 0) >= 10 then 2
         when coalesce(p_meals, 0) >= 5  then 1
         else 0
     end;
@@ -101,8 +103,8 @@ comment on function public.aquarium_aq_fish_type(jsonb) is
     'Тип рыбы из aquarium.meta: fish_type или fishType, в нижнем регистре.';
 
 -- ---------------------------------------------------------------------------
--- Вклад типа в жемчуг: surface ×0.8, bottom ×1.2, predator ×0.7, ambush ×1.5,
--- остальные (midwater, eel, drift, jelly и неизвестные) ×1.0.
+-- Вклад типа в жемчуг: surface ×0.8, bottom ×1.2, predator ×0.9, ambush ×1.3,
+-- drift ×1.1, jelly ×1.2, midwater и eel ×1.0.
 -- ---------------------------------------------------------------------------
 create or replace function public.aquarium_aq_pearl_coef(p_type text)
 returns numeric
@@ -112,14 +114,56 @@ as $$
     select case lower(coalesce(p_type, ''))
         when 'surface'  then 0.8
         when 'bottom'   then 1.2
-        when 'predator' then 0.7
-        when 'ambush'   then 1.5
+        when 'predator' then 0.9
+        when 'ambush'   then 1.3
+        when 'drift'    then 1.1
+        when 'jelly'    then 1.2
         else 1.0
     end;
 $$;
 
 comment on function public.aquarium_aq_pearl_coef(text) is
-    'Множитель жемчуга от типа рыбы: surface 0.8, bottom 1.2, predator 0.7, ambush 1.5, остальные 1.0.';
+    'Множитель жемчуга от типа рыбы: surface 0.8, bottom 1.2, predator 0.9, ambush 1.3, drift 1.1, jelly 1.2, остальные 1.0.';
+
+-- ---------------------------------------------------------------------------
+-- Все остальные вклады типов — в одном месте: планктон от surface, множители
+-- eel/jelly/ambush, часы оффлайна от bottom и drift. Те же числа в
+-- assets/modules/aquarium-types.js и в docs/systems/aquarium.md.
+-- Возврат — таблица, поэтому смена типов колонок требует drop.
+-- ---------------------------------------------------------------------------
+drop function if exists public.aquarium_aq_type_mods(
+    integer, integer, integer, integer, integer, integer, integer);
+
+create or replace function public.aquarium_aq_type_mods(
+    p_surface integer,
+    p_eel     integer,
+    p_jelly   integer,
+    p_ambush  integer,
+    p_species integer,
+    p_bottom  integer,
+    p_drift   integer
+)
+returns table (
+    plankton_flat integer,
+    eel_mult      numeric,
+    jelly_mult    numeric,
+    ambush_mult   numeric,
+    offline_bonus integer
+)
+language sql
+immutable
+as $$
+    select 5 * coalesce(p_surface, 0),
+           1 + least(0.05 * coalesce(p_eel, 0), 0.25),
+           1 + 0.10 * coalesce(p_jelly, 0),
+           case when coalesce(p_ambush, 0) > 0
+                then 1 + least(0.01 * coalesce(p_species, 0), 0.20)
+                else 1 end,
+           coalesce(p_bottom, 0) / 3 + coalesce(p_drift, 0) / 2;
+$$;
+
+comment on function public.aquarium_aq_type_mods(integer, integer, integer, integer, integer, integer, integer) is
+    'Вклады типов: планктон от собирателей, множители eel/jelly/ambush, часы оффлайна от дна и глубины.';
 
 -- ---------------------------------------------------------------------------
 -- Стадия по весу: доля веса внутри диапазона вида.
@@ -164,9 +208,9 @@ language sql
 immutable
 as $$
     select greatest(0, case
-        when coalesce(p_meals, 0) >= 100 then 0
-        when coalesce(p_meals, 0) >= 20 then 100 - coalesce(p_meals, 0)
-        when coalesce(p_meals, 0) >= 5  then 20 - coalesce(p_meals, 0)
+        when coalesce(p_meals, 0) >= 40 then 0
+        when coalesce(p_meals, 0) >= 10 then 40 - coalesce(p_meals, 0)
+        when coalesce(p_meals, 0) >= 5  then 10 - coalesce(p_meals, 0)
         else 5 - coalesce(p_meals, 0)
     end);
 $$;
@@ -228,8 +272,8 @@ immutable
 as $$
     select greatest(0, case s.stage
         when 3 then 0
-        when 2 then 100 - (s.meals + case when coalesce(p_weight_stage, 0) >= 2 then 20 else 0 end)
-        when 1 then 20 - (s.meals + case when coalesce(p_weight_stage, 0) >= 1 then 5 else 0 end)
+        when 2 then 40 - (s.meals + case when coalesce(p_weight_stage, 0) >= 2 then 10 else 0 end)
+        when 1 then 10 - (s.meals + case when coalesce(p_weight_stage, 0) >= 1 then 5 else 0 end)
         else 5 - s.meals
     end)
       from (
@@ -273,33 +317,33 @@ begin
     return jsonb_build_object(
         'feeder', jsonb_build_object(
             'level',  v_feeder,
-            'max',    20,
-            'cost',   round(50 * power(1.55::numeric, v_feeder))::bigint,
-            'gold',   round(500 * power(1.55::numeric, v_feeder))::bigint,
+            'max',    10,
+            'cost',   round(50 * power(1.35::numeric, v_feeder))::bigint,
+            'gold',   round(500 * power(1.35::numeric, v_feeder))::bigint,
             'title',  'Кормушка',
             'effect', '+25% планктона за уровень'
         ),
         'filter', jsonb_build_object(
             'level',  v_filter,
             'max',    10,
-            'cost',   round(75 * power(1.55::numeric, v_filter))::bigint,
-            'gold',   round(750 * power(1.55::numeric, v_filter))::bigint,
+            'cost',   round(75 * power(1.35::numeric, v_filter))::bigint,
+            'gold',   round(750 * power(1.35::numeric, v_filter))::bigint,
             'title',  'Фильтр',
-            'effect', 'Сытость падает на 6% медленнее за уровень'
+            'effect', 'Сытость падает на 8% медленнее за уровень'
         ),
         'light', jsonb_build_object(
             'level',  v_light,
-            'max',    20,
-            'cost',   round(100 * power(1.45::numeric, v_light))::bigint,
-            'gold',   round(1000 * power(1.45::numeric, v_light))::bigint,
+            'max',    10,
+            'cost',   round(100 * power(1.35::numeric, v_light))::bigint,
+            'gold',   round(1000 * power(1.35::numeric, v_light))::bigint,
             'title',  'Свет',
             'effect', '+20% жемчуга за уровень'
         ),
         'pump', jsonb_build_object(
             'level',  v_pump,
-            'max',    22,
-            'cost',   round(150 * power(1.50::numeric, v_pump))::bigint,
-            'gold',   round(1500 * power(1.50::numeric, v_pump))::bigint,
+            'max',    10,
+            'cost',   round(150 * power(1.35::numeric, v_pump))::bigint,
+            'gold',   round(1500 * power(1.35::numeric, v_pump))::bigint,
             'title',  'Насос',
             'effect', '+1 час оффлайна за уровень'
         )
@@ -340,8 +384,6 @@ declare
     v_eel_mult    numeric := 1;
     v_jelly_mult  numeric := 1;
     v_ambush_mult numeric := 1;
-    v_mutation_pct integer := 0;
-    v_gene_pct    integer := 0;
     v_offline_bonus integer := 0;
     v_cap_hours   numeric := 24;
     v_feeder      integer;
@@ -381,6 +423,7 @@ begin
            coalesce(sum(case
                when public.aquarium_aq_fish_stage(a.meta) >= 2
                then public.aquarium_aq_pearl_coef(public.aquarium_aq_fish_type(a.meta))
+                    * case when public.aquarium_aq_fish_stage(a.meta) >= 3 then 1.5 else 1 end
                else 0
            end), 0),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'surface'),
@@ -407,20 +450,18 @@ begin
 
     /* Вклады типов рыб — те же числа, что в демо и документации. */
     v_pearl_units   := coalesce(v_pearl_units, 0);
-    v_flat_plankton := 2 * v_surface - 1 * v_predator;
-    v_eel_mult      := 1 + least(0.05 * v_eel, 1.0);
-    v_jelly_mult    := 1 + 0.05 * v_jelly;
-    v_ambush_mult   := case when v_ambush > 0 then 1 + 0.01 * v_species else 1 end;
-    v_mutation_pct  := 3 * v_predator;
-    v_gene_pct      := least(20, v_drift);
-    v_offline_bonus := v_bottom / 3;
-    v_cap_hours     := least(24, 2 + v_pump + v_offline_bonus);
+    select m.plankton_flat, m.eel_mult, m.jelly_mult, m.ambush_mult, m.offline_bonus
+      into v_flat_plankton, v_eel_mult, v_jelly_mult, v_ambush_mult, v_offline_bonus
+      from public.aquarium_aq_type_mods(
+               v_surface, v_eel, v_jelly, v_ambush, v_species, v_bottom, v_drift) m;
+
+    v_cap_hours     := least(24, 4 + v_pump + v_offline_bonus);
 
     v_factor    := 0.25 + 0.75 * (v_state.satiety / 100.0);
     v_plankton_h := greatest(0,
         (v_plankton * (1 + 0.25 * v_feeder) + v_flat_plankton) * v_eel_mult
     ) * v_jelly_mult;
-    v_pearls_h   := v_pearl_units * (1 + 0.20 * v_light) * v_ambush_mult * v_eel_mult;
+    v_pearls_h   := v_pearl_units * (1 + 0.20 * v_light) * v_ambush_mult;
 
     return jsonb_build_object(
         'ok',              true,
@@ -429,7 +470,7 @@ begin
         'satiety',         round(v_state.satiety, 2),
         'fishCount',       v_fish_count,
         'adults',          v_adults,
-        'limit',           least(100, 10 + v_slots),
+                'limit',          least(30, 10 + v_slots),
         'slots', jsonb_build_object(
             'owned', v_slots,
             'max',   public.aquarium_aq_slot_max(),
@@ -456,8 +497,6 @@ begin
             'jellyMult',   round(v_jelly_mult, 3),
             'productionMult', round(v_eel_mult, 3),
             'pearlMult',   round(v_ambush_mult, 3),
-            'mutationChancePct', v_mutation_pct,
-            'geneChancePct',     v_gene_pct,
             'offlineBonusHours', v_offline_bonus,
             'offlineHours',      v_cap_hours
         ),
@@ -533,6 +572,7 @@ begin
            coalesce(sum(case
                when public.aquarium_aq_fish_stage(a.meta) >= 2
                then public.aquarium_aq_pearl_coef(public.aquarium_aq_fish_type(a.meta))
+                    * case when public.aquarium_aq_fish_stage(a.meta) >= 3 then 1.5 else 1 end
                else 0
            end), 0),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'surface'),
@@ -559,13 +599,12 @@ begin
 
     /* Вклады типов рыб: планктон, жемчуг, оффлайн — те же числа, что в демо. */
     v_pearl_units   := coalesce(v_pearl_units, 0);
-    v_flat_plankton := 2 * v_surface - 1 * v_predator;
-    v_eel_mult      := 1 + least(0.05 * v_eel, 1.0);
-    v_jelly_mult    := 1 + 0.05 * v_jelly;
-    v_ambush_mult   := case when v_ambush > 0 then 1 + 0.01 * v_species else 1 end;
-    v_offline_bonus := v_bottom / 3;
+    select m.plankton_flat, m.eel_mult, m.jelly_mult, m.ambush_mult, m.offline_bonus
+      into v_flat_plankton, v_eel_mult, v_jelly_mult, v_ambush_mult, v_offline_bonus
+      from public.aquarium_aq_type_mods(
+               v_surface, v_eel, v_jelly, v_ambush, v_species, v_bottom, v_drift) m;
 
-    v_cap_hours := least(24, 2 + v_pump + v_offline_bonus);
+    v_cap_hours := least(24, 4 + v_pump + v_offline_bonus);
     v_elapsed := least(
         v_cap_hours,
         greatest(0, extract(epoch from (now() - v_state.last_tick_at)) / 3600.0)
@@ -581,10 +620,12 @@ begin
                         ) * v_jelly_mult * v_factor * v_elapsed,
            pearls = pearls
                     + v_pearl_units * (1 + 0.20 * v_light)
-                      * v_ambush_mult * v_eel_mult * v_factor * v_elapsed,
+                      * v_ambush_mult * v_factor * v_elapsed,
+           /* Охотник ест на 15% меньше: его доля расхода — 0.3 * 0.85. */
            satiety = greatest(
                0,
-               satiety - (2 + 1.2 * v_fish_count) * (1 - 0.06 * v_filter) * v_elapsed
+               satiety - (1.5 + 0.3 * (v_fish_count - v_predator) + 0.255 * v_predator)
+                         * (1 - 0.08 * v_filter) * v_elapsed
            ),
            last_tick_at = now()
      where channel_id = p_channel_id
@@ -620,6 +661,7 @@ declare
     v_new          integer;
     v_rarity       text;
     v_cost         integer;
+    v_midwater     integer := 0;
 begin
     if p_channel_id is null or p_user_id is null then
         return jsonb_build_object('ok', false, 'code', 'bad_request');
@@ -673,6 +715,18 @@ begin
     ));
     v_cost := public.aquarium_aq_feed_cost(v_rarity);
 
+    /* Труженик в аквариуме удешевляет любое кормление на 10%. */
+    select count(*) into v_midwater
+      from aquarium a
+     where a.channel_id = p_channel_id
+       and a.user_id = p_user_id
+       and public.aquarium_aq_fish_type(a.meta) = 'midwater';
+
+    if v_midwater > 0 then
+        v_cost := (round(v_cost * 0.9))::integer;
+    end if;
+    v_cost := greatest(1, v_cost);
+
     if v_state.plankton < v_cost then
         return jsonb_build_object(
             'ok', false, 'code', 'no_food',
@@ -706,7 +760,7 @@ begin
 
     update aquarium_state
        set plankton = plankton - v_cost,
-           satiety  = least(100, satiety + 20)
+           satiety  = least(100, satiety + 25)
      where channel_id = p_channel_id
        and user_id = p_user_id;
 
@@ -725,7 +779,7 @@ begin
 end $$;
 
 comment on function public.aquarium_aq_feed(bigint, bigint, text, bigint) is
-    'Кормит одну рыбу за 100 планктона плюс надбавка за редкость: +1 кормление, +20 сытости; размер зависит от веса и растёт на 5/20/100 кормлениях.';
+    'Кормит одну рыбу за 100 планктона плюс надбавка за редкость (на 10% дешевле при труженике): +1 кормление, +25 сытости; размер зависит от веса и растёт на 5/10/40 кормлениях.';
 
 -- ---------------------------------------------------------------------------
 -- Покупка улучшения за жемчуг и золото. Цены и максимум — из aquarium_aq_upgrades,
@@ -835,33 +889,32 @@ comment on function public.aquarium_aq_upgrade(bigint, bigint, text) is
     'Покупает уровень улучшения за жемчуг и золото; цены и максимум берутся из aquarium_aq_upgrades.';
 
 -- ---------------------------------------------------------------------------
--- Места в аквариуме: базовые 10 и до 90 докупленных (потолок 100 рыб).
--- Цена растёт с каждым местом и округляется до тысячи, чтобы место не было
--- дешёвым даже на фоне полной прокачки улучшений.
+-- Места в аквариуме: базовые 10 и до 20 докупленных (потолок 30 рыб).
+-- Цена растёт с каждым местом — место остаётся долгой целью, но достижимой.
 -- ---------------------------------------------------------------------------
 create or replace function public.aquarium_aq_slot_max()
 returns integer
 language sql
 immutable
 as $$
-    select 90;
+    select 20;
 $$;
 
 comment on function public.aquarium_aq_slot_max() is
-    'Сколько дополнительных мест можно купить сверх базовых 10 (потолок 100 рыб).';
+    'Сколько дополнительных мест можно купить сверх базовых 10 (потолок 30 рыб).';
 
 create or replace function public.aquarium_aq_slot_cost(p_slots integer)
 returns bigint
 language sql
 immutable
 as $$
-    select (round(
-        100000 * power(1.25::numeric, greatest(0, coalesce(p_slots, 0))) / 1000
-    ) * 1000)::bigint;
+    select round(
+        500 * power(1.15::numeric, greatest(0, coalesce(p_slots, 0)))
+    )::bigint;
 $$;
 
 comment on function public.aquarium_aq_slot_cost(integer) is
-    'Цена следующего места в жемчуге: 100000 × 1.25^куплено, округлённо до 1000.';
+    'Цена следующего места в жемчуге: 500 × 1.15^куплено, округлённо до целого.';
 
 -- ---------------------------------------------------------------------------
 -- Обмен жемчуга на золото: 10 золота за 1 жемчуг, не больше 50000 золота
@@ -967,7 +1020,7 @@ begin
         'ok', true,
         'pearls', round(v_state.pearls - v_cost, 2),
         'slots', v_slots + 1,
-        'limit', least(100, 10 + v_slots + 1),
+        'limit', least(30, 10 + v_slots + 1),
         'nextCost', public.aquarium_aq_slot_cost(v_slots + 1),
         'max', v_max
     );
@@ -1310,6 +1363,34 @@ comment on function public.aquarium_cabinet_exchange(bigint, integer) is
 
 revoke all on function public.aquarium_cabinet_exchange(bigint, integer) from public, anon;
 grant execute on function public.aquarium_cabinet_exchange(bigint, integer) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Предел рыб для бота и кабинета: 10 базовых + купленные места, не больше 30.
+-- Перекрывает версию из шага 77 (тела функций держим в rpc/ и применяем заново).
+-- ---------------------------------------------------------------------------
+create or replace function public.aquarium_limit(
+    p_channel_id bigint,
+    p_user_id    bigint default null
+)
+returns integer
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select least(
+        30,
+        10 + coalesce((
+            select p.aquarium_extra_slots
+              from players p
+             where p.channel_id = p_channel_id
+               and p.user_id = p_user_id
+        ), 0)
+    );
+$$;
+
+comment on function public.aquarium_limit(bigint, bigint) is
+    'Предел рыб игрока: 10 базовых + купленные players.aquarium_extra_slots, не больше 30.';
 
 -- ---------------------------------------------------------------------------
 -- Внутренние функции не вызываются снаружи: только из security definer-обёрток.

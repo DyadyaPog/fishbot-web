@@ -26,8 +26,9 @@ node scripts/migrate.mjs --dry              # только показать сп
 ручного SQL Editor.
 
 Локальная база сейчас — Supabase в Docker (`supabase start`): PostgreSQL 17 на
-`127.0.0.1:5432`/`6543`, Studio — `http://127.0.0.1:54323`. Read-only проверка без
-записи — `cd fishBot && npm run db:check` (миграции, ключевые RPC, RLS; секреты не
+`127.0.0.1:5432`/`6543`, Studio — `http://127.0.0.1:54323`. Это и есть база сайта:
+кабинет и бот работают с ней же, отдельной рабочей базы нет.
+Read-only проверка без записи — `cd fishBot && npm run db:check` (миграции, ключевые RPC, RLS; секреты не
 печатает). Даже режим `--status`
 перечитывает `00_schema_migrations.sql` и обновляет `migration_order`, поэтому для
 проверки без записи смотрите `schema_migrations` и `migration_order` обычными

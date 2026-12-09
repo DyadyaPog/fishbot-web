@@ -1,0 +1,63 @@
+// Вклад типов рыб в аквариум — один список чисел на весь сайт.
+// Те же числа живут в SQL: aquarium_aq_type_mods() и aquarium_aq_pearl_coef().
+// Меняешь число здесь — поменяй его там и в fishBot/docs/systems/aquarium.md.
+
+export const TYPE_RULES = {
+    surface:  { role: 'собиратель', pearl: 0.8, planktonFlat: 5 },
+    midwater: { role: 'труженик',   pearl: 1,   feedDiscountPct: 10 },
+    bottom:   { role: 'фильтратор', pearl: 1.2, offlinePer: 3 },
+    predator: { role: 'охотник',    pearl: 0.9, satietySavePct: 15 },
+    ambush:   { role: 'хранитель',  pearl: 1.3, speciesPct: 1, speciesCapPct: 20 },
+    eel:      { role: 'энергетик',  pearl: 1,   planktonPct: 5, planktonCapPct: 25 },
+    drift:    { role: 'глубинный',  pearl: 1.1, offlinePer: 2 },
+    jelly:    { role: 'экзот',      pearl: 1.2, planktonPct: 10 }
+};
+
+export const TYPE_KEYS = Object.keys(TYPE_RULES);
+export const TROPHY_PEARL_MULT = 1.5;
+
+/* Цена кормления с тружеником и доля расхода сытости у охотника. */
+export const FEED_PRICE_FACTOR = 1 - TYPE_RULES.midwater.feedDiscountPct / 100;
+export const PREDATOR_SATIETY_FACTOR = 1 - TYPE_RULES.predator.satietySavePct / 100;
+
+export function pearlCoef(type) {
+    const rule = TYPE_RULES[String(type || '').toLowerCase()];
+    return rule ? rule.pearl : 1;
+}
+
+/* Подпись «что даёт тип» собирается из чисел, чтобы текст не расходился с расчётом. */
+export function typeEffectLabel(type) {
+    const rule = TYPE_RULES[String(type || '').toLowerCase()];
+    if (!rule) return '';
+    const pearl = `💎 ×${rule.pearl.toFixed(1)}`;
+    const parts = [pearl];
+    if (rule.planktonFlat) parts.push(`+${rule.planktonFlat} 🦠/ч`);
+    if (rule.feedDiscountPct) parts.push(`кормление −${rule.feedDiscountPct}%`);
+    if (rule.satietySavePct) parts.push(`сытость −${rule.satietySavePct}%`);
+    if (rule.speciesPct) parts.push(`+${rule.speciesPct}% за вид (до +${rule.speciesCapPct}%)`);
+    if (rule.planktonPct) {
+        parts.push(rule.planktonCapPct
+            ? `+${rule.planktonPct}% 🦠 (до +${rule.planktonCapPct}%)`
+            : `+${rule.planktonPct}% 🦠`);
+    }
+    if (rule.offlinePer) parts.push(`+1 ч оффлайна за ${rule.offlinePer}`);
+    return parts.join(', ');
+}
+
+/* Общие множители от типов: те же формулы, что в SQL aquarium_aq_type_mods. */
+export function typeMods(counts, species) {
+    const eel = TYPE_RULES.eel;
+    const jelly = TYPE_RULES.jelly;
+    const ambush = TYPE_RULES.ambush;
+    return {
+        planktonFlat: TYPE_RULES.surface.planktonFlat * (counts.surface || 0),
+        eelMult: 1 + Math.min(eel.planktonPct / 100 * (counts.eel || 0), eel.planktonCapPct / 100),
+        jellyMult: 1 + jelly.planktonPct / 100 * (counts.jelly || 0),
+        ambushMult: (counts.ambush || 0) > 0
+            ? 1 + Math.min(ambush.speciesPct / 100 * (species || 0), ambush.speciesCapPct / 100)
+            : 1,
+        offlineBonus: Math.floor((counts.bottom || 0) / TYPE_RULES.bottom.offlinePer)
+            + Math.floor((counts.drift || 0) / TYPE_RULES.drift.offlinePer)
+    };
+}
+
