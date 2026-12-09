@@ -462,7 +462,7 @@ export function createAquariumTab(app) {
         return (channel.inventory || []).filter((item) => String(item.kind || item.item_type || '').toLowerCase() === 'fish' && !['trash', 'treasure'].includes(String(item.rarity || '').toLowerCase()));
     }
 
-    function aquariumRowHtml(row, source) {
+    function aquariumRowHtml(row, source, pearlMult = 1) {
         const fish = fishInfo(row, source);
         const rarityMeta = RARITY[fish.rarity] || RARITY.common;
         const action = source === 'aquarium' ? 'remove' : 'add';
@@ -513,7 +513,18 @@ export function createAquariumTab(app) {
             const effect = FISH_TYPE_EFFECTS[typeKey];
             facts.push(`<span title="Как рыба ведёт себя в аквариуме и что даёт аквариуму">🌊 ${esc(FISH_TYPE_LABELS[fish.fishType] || fish.fishType)}${effect ? ` · ${esc(effect.label)}` : ''}</span>`);
         }
-        facts.push(`<span title="Что даёт эта рыба">${fish.stage >= 2 ? '🦠 планктон · 💎 жемчуг' : '🦠 планктон'}</span>`);
+        if (source === 'aquarium') {
+            /* Жемчуг этой рыбы в час: тип, трофей, свет, хранители и сытость. */
+            const pearls = fish.stage >= 2
+                ? pearlCoef(fish.fishType)
+                    * (fish.stage >= 3 ? TROPHY_PEARL_MULT : 1)
+                    * pearlMult
+                : 0;
+            const title = fish.stage >= 2
+                ? 'Жемчуг в час от этой рыбы: тип, трофей, свет, хранители и поправка на сытость'
+                : 'Жемчуг дают только взрослые рыбы';
+            facts.push(`<span title="${title}">💎 ${rate(pearls)}/ч</span>`);
+        }
 
         if (source === 'aquarium' && fish.locked && fish.addedAt) {
             const until = new Date(new Date(fish.addedAt).getTime() + 12 * 60 * 60 * 1000).toISOString();
@@ -772,8 +783,18 @@ export function createAquariumTab(app) {
         if (counter) counter.textContent = `${rows.length} / ${limit}`;
         if (empty) empty.hidden = rows.length > 0 || !channel;
 
+        /* Жемчуг одной рыбы в час: те же множители, что в полосе сверху. */
+        const aqState = channel && channel.aquariumState;
+        const lightLevel = Number((upgradeInfo(aqState).light || {}).level) || 0;
+        const satietyNow = aqState
+            ? Math.max(0, Math.min(100, Number(aqState.satiety) || 0))
+            : 100;
+        const pearlMult = (1 + 0.20 * lightLevel)
+            * typeStats(rows).ambushMult
+            * (0.25 + 0.75 * satietyNow / 100);
+
         list.innerHTML = rows.length
-            ? rows.map((row) => aquariumRowHtml(row, 'aquarium')).join('')
+            ? rows.map((row) => aquariumRowHtml(row, 'aquarium', pearlMult)).join('')
             : '<li class="aquarium-empty-row">В аквариуме пока нет рыб — запустите кого-нибудь из инвентаря.</li>';
 
         const bagList = el('aquarium-bag-list');
