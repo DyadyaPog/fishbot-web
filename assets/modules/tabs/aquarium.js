@@ -210,10 +210,12 @@ export function createAquariumTab(app) {
         const value = Math.max(0, Math.floor(Number(meals) || 0));
         const current = Math.min(3, Math.max(0, Math.floor(Number(stage) || 0)));
         if (current >= 3) return 0;
-        const limit = STAGE_LIMITS[current];
-        const ws = Math.min(3, Math.max(0, Math.floor(Number(weightStage) || 0)));
-        const boost = ws >= current ? limit.from : 0;
-        return Math.max(0, limit.to + 1 - (value + boost));
+        /* Нижний порог текущей стадии: если стадию дал вес, счёт идёт от неё.
+           Раньше порог прибавлялся к уже съеденным кормлениям, и остаток
+           сразу становился нулём — карточка врала про «максимальный размер». */
+        const floor = STAGE_LIMITS[current].from;
+        const nextFrom = STAGE_LIMITS[current + 1].from;
+        return Math.max(0, nextFrom - Math.max(value, floor));
     }
 
     /* Что улучшение даёт на текущем уровне — без похода в подсказку. */
@@ -238,9 +240,8 @@ export function createAquariumTab(app) {
         const limit = STAGE_LIMITS[stage];
         if (!limit || limit.to == null) return 100;
         const span = limit.to + 1 - limit.from;
-        const ws = Math.min(3, Math.max(0, Math.floor(Number(weightStage) || 0)));
-        const boost = ws >= Math.min(3, Math.max(0, Math.floor(Number(stage) || 0))) ? limit.from : 0;
-        const effective = Math.max(0, Math.floor(Number(meals) || 0)) + boost;
+        /* Кормления ниже порога стадии (её дал вес) считаются как порог. */
+        const effective = Math.max(limit.from, Math.max(0, Math.floor(Number(meals) || 0)));
         return Math.max(0, Math.min(100, Math.round(((effective - limit.from) / span) * 100)));
     }
 

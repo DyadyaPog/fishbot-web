@@ -272,8 +272,8 @@ immutable
 as $$
     select greatest(0, case s.stage
         when 3 then 0
-        when 2 then 40 - (s.meals + case when coalesce(p_weight_stage, 0) >= 2 then 10 else 0 end)
-        when 1 then 10 - (s.meals + case when coalesce(p_weight_stage, 0) >= 1 then 5 else 0 end)
+        when 2 then 40 - greatest(s.meals, 10)
+        when 1 then 10 - greatest(s.meals, 5)
         else 5 - s.meals
     end)
       from (
@@ -283,7 +283,7 @@ as $$
 $$;
 
 comment on function public.aquarium_aq_total_next(integer, integer) is
-    'Сколько кормлений осталось до следующей стадии с учётом веса; стадия от веса считается от своего нижнего порога.';
+    'Сколько кормлений осталось до следующей стадии с учётом веса; порог текущей стадии не прибавляется к кормлениям повторно.';
 
 -- ---------------------------------------------------------------------------
 -- Уровень одного улучшения из jsonb. Нет ключа — 0.
