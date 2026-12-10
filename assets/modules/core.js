@@ -28,6 +28,10 @@ const SUPABASE_READY = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && HAS_SDK);
 const TWITCH_BADGE_URL = String(CONFIG.twitchBadgeUrl || '').trim();
 /* Ник бота в Twitch, который показывается в кабинете рядом со статусом бота. */
 const BOT_LOGIN = String(CONFIG.botLogin || '').trim();
+/* Провайдер входа в Supabase Auth. 'custom:twitch' — свой OAuth-провайдер
+   без почты; 'twitch' — встроенный провайдер Supabase, он всегда просит
+   scope user:read:email. Значение задаётся в config.js. */
+const TWITCH_AUTH_PROVIDER = String(CONFIG.twitchAuthProvider || 'custom:twitch').trim();
 
 /* PKCE: токены не приходят в URL-фрагменте, обмен идёт по коду.
    Redirect URL в Supabase остаётся тем же, что и для implicit. */
@@ -1450,7 +1454,7 @@ function handleLogin() {
     }
 
     client.auth.signInWithOAuth({
-        provider: 'twitch',
+        provider: TWITCH_AUTH_PROVIDER,
         options: { redirectTo: redirectUrl() }
     }).then(({ error }) => {
         if (!error) return;

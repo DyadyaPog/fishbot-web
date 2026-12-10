@@ -9,6 +9,10 @@ window.FISHBOT_CONFIG = {
     appVersion: '0.7.0',
     supabaseUrl: '',
     supabaseAnonKey: '',
+    // Провайдер входа в Supabase Auth. 'custom:twitch' — свой OAuth-провайдер
+    // без почты (Custom OAuth в Supabase), 'twitch' — встроенный, он всегда
+    // просит user:read:email. Пока свой провайдер не создан, верните 'twitch'.
+    twitchAuthProvider: 'custom:twitch',
     // Адрес Edge Function, которая ведёт авторизацию бота для channel:bot:
     // https://<project-ref>.supabase.co/functions/v1/twitch-badge.
     // Публичный адрес: client_secret и service_role живут в Supabase secrets.
@@ -16,8 +20,9 @@ window.FISHBOT_CONFIG = {
     // Ник бота в Twitch (логин), который показывается в кабинете.
     // Задаётся repository variable TWITCH_BOT_LOGIN в GitHub (инжектится в CI).
     botLogin: '',
-    // Версия схемы данных: 11 — предел и эндгейм-стоки жемчуга (шаги 77, 80, 81).
-    schemaVersion: 12,
+    // Версия схемы данных: 12 — предел и эндгейм-стоки жемчуга (шаги 77, 80, 81),
+    // 13 — вход через свой Twitch-провайдер без почты (шаг 82).
+    schemaVersion: 13,
     // Общая версия набора картинок рыб: при обновлении изображений поднимайте это число.
     imagesVersion: 8
 };
