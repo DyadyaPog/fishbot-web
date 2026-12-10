@@ -8,7 +8,7 @@
 
 import {
     TYPE_RULES, TYPE_KEYS, TROPHY_PEARL_MULT, FEED_PRICE_FACTOR, PREDATOR_SATIETY_FACTOR,
-    pearlCoef, typeEffectLabel, typeMods
+    pearlCoef, rarityPearl, typeEffectLabel, typeMods
 } from '../aquarium-types.js';
 
 export function createAquariumTab(app) {
@@ -130,10 +130,10 @@ export function createAquariumTab(app) {
         const adults = (fish || []).filter((row) => stageOf(row.aq && row.aq.meals, weightStageOf(row)) >= 2);
         const pearlUnits = adults.reduce((sum, row) => {
             const type = String(row && (row.fishType || row.fish_type) || '').toLowerCase();
-            /* Трофей даёт +50% жемчуга — как в SQL. */
+            /* Трофей даёт +50% жемчуга, редкость — базу жемчуга: как в SQL. */
             const trophy = stageOf(row.aq && row.aq.meals, weightStageOf(row)) >= 3
                 ? TROPHY_PEARL_MULT : 1;
-            return sum + pearlCoef(type) * trophy;
+            return sum + rarityPearl(row.rarity) * pearlCoef(type) * trophy;
         }, 0);
         const species = new Set((fish || [])
             .map((row) => row && (row.itemId || row.item_id))
@@ -512,14 +512,15 @@ export function createAquariumTab(app) {
             facts.push(`<span title="Как рыба ведёт себя в аквариуме и что даёт аквариуму">🌊 ${esc(FISH_TYPE_LABELS[fish.fishType] || fish.fishType)}${effect ? ` · ${esc(effect.label)}` : ''}</span>`);
         }
         if (source === 'aquarium') {
-            /* Жемчуг этой рыбы в час: тип, трофей, свет, хранители и сытость. */
+            /* Жемчуг этой рыбы в час: редкость, тип, трофей, свет, хранители и сытость. */
             const pearls = fish.stage >= 2
-                ? pearlCoef(fish.fishType)
+                ? rarityPearl(fish.rarity)
+                    * pearlCoef(fish.fishType)
                     * (fish.stage >= 3 ? TROPHY_PEARL_MULT : 1)
                     * pearlMult
                 : 0;
             const title = fish.stage >= 2
-                ? 'Жемчуг в час от этой рыбы: тип, трофей, свет, хранители и поправка на сытость'
+                ? 'Жемчуг в час от этой рыбы: редкость, тип, трофей, свет, хранители и поправка на сытость'
                 : 'Жемчуг дают только взрослые рыбы';
             facts.push(`<span title="${title}">💎 ${rate(pearls)}/ч</span>`);
         }

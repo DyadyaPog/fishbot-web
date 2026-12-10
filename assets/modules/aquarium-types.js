@@ -16,6 +16,22 @@ export const TYPE_RULES = {
 export const TYPE_KEYS = Object.keys(TYPE_RULES);
 export const TROPHY_PEARL_MULT = 1.5;
 
+/* База жемчуга от редкости: столько 💎/ч даёт взрослая рыба до поправки
+   на тип, трофей, свет и сытость. Те же числа в SQL aquarium_aq_pearl_rarity. */
+export const RARITY_PEARL = {
+    common: 1,
+    uncommon: 1.5,
+    rare: 2,
+    epic: 3,
+    legendary: 5,
+    mythic: 8,
+    hidden: 12
+};
+
+export function rarityPearl(rarity) {
+    return RARITY_PEARL[String(rarity || 'common').toLowerCase()] || RARITY_PEARL.common;
+}
+
 /* Цена кормления с тружеником и доля расхода сытости у охотника. */
 export const FEED_PRICE_FACTOR = 1 - TYPE_RULES.midwater.feedDiscountPct / 100;
 export const PREDATOR_SATIETY_FACTOR = 1 - TYPE_RULES.predator.satietySavePct / 100;

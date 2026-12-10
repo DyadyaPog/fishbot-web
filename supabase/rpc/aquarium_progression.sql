@@ -3,7 +3,9 @@
 --
 -- Модель простая и предсказуемая:
 --   * аквариум производит планктон; чем больше рыб, тем быстрее;
---   * взрослые рыбы (stage >= 2) дают жемчуг;
+--   * взрослые рыбы (stage >= 2) дают жемчуг; база жемчуга растёт с редкостью
+--     (обычная 1, необычная 1.5, редкая 2, эпическая 3, легендарная 5,
+--     мифическая 8, тайная 12 💎/ч), тип — множитель к этой базе;
 --   * кормление стоит 100 планктона плюс надбавка за редкость (на 10%
 --     дешевле, если в аквариуме есть труженик), добавляет рыбе одно
 --     «кормление» и +25 сытости; размер зависит от веса внутри вида
@@ -87,6 +89,29 @@ $$;
 
 comment on function public.aquarium_aq_plankton(text) is
     'Планктон в час от одной рыбы: 5 плюс 1 за ступень редкости (uncommon +1, rare +2, epic +3, legendary +4, mythic +5, hidden +6).';
+
+-- ---------------------------------------------------------------------------
+-- База жемчуга от редкости: столько 💎/ч даёт взрослая рыба до поправки на
+-- тип, трофей, свет и сытость. Одно место, где задана база.
+-- ---------------------------------------------------------------------------
+create or replace function public.aquarium_aq_pearl_rarity(p_rarity text)
+returns numeric
+language sql
+immutable
+as $$
+    select case lower(coalesce(p_rarity, 'common'))
+        when 'uncommon'  then 1.5
+        when 'rare'      then 2
+        when 'epic'      then 3
+        when 'legendary' then 5
+        when 'mythic'    then 8
+        when 'hidden'    then 12
+        else 1
+    end;
+$$;
+
+comment on function public.aquarium_aq_pearl_rarity(text) is
+    'Жемчуг в час со взрослой рыбы по редкости: common 1, uncommon 1.5, rare 2, epic 3, legendary 5, mythic 8, hidden 12.';
 
 -- ---------------------------------------------------------------------------
 -- Тип рыбы из meta (fish_type или fishType). Пустая строка — тип не задан.
@@ -434,7 +459,10 @@ begin
            )), 0),
            coalesce(sum(case
                when public.aquarium_aq_fish_stage(a.meta) >= 2
-               then public.aquarium_aq_pearl_coef(public.aquarium_aq_fish_type(a.meta))
+               then public.aquarium_aq_pearl_rarity(
+                        lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
+                    )
+                    * public.aquarium_aq_pearl_coef(public.aquarium_aq_fish_type(a.meta))
                     * case when public.aquarium_aq_fish_stage(a.meta) >= 3 then 1.5 else 1 end
                else 0
            end), 0),
@@ -583,7 +611,10 @@ begin
            )), 0),
            coalesce(sum(case
                when public.aquarium_aq_fish_stage(a.meta) >= 2
-               then public.aquarium_aq_pearl_coef(public.aquarium_aq_fish_type(a.meta))
+               then public.aquarium_aq_pearl_rarity(
+                        lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
+                    )
+                    * public.aquarium_aq_pearl_coef(public.aquarium_aq_fish_type(a.meta))
                     * case when public.aquarium_aq_fish_stage(a.meta) >= 3 then 1.5 else 1 end
                else 0
            end), 0),
