@@ -8,3 +8,4 @@ _site/
 /package-lock.json
 /package.json
 /assets/.venv/
+/assets/__pycache__/

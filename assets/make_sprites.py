@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from rembg import remove, new_session
 from PIL import Image
@@ -41,13 +42,23 @@ def crop_to_sprite(img: Image.Image, padding: int = 4, alpha_threshold: int = 15
     
     return sprite
 
-def process_folder():
+def process_folder(paths=None):
     input_path = Path(INPUT_DIR)
     output_path = Path(OUTPUT_DIR)
     output_path.mkdir(parents=True, exist_ok=True)
 
     valid_extensions = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
-    files = [f for f in input_path.iterdir() if f.is_file() and f.suffix.lower() in valid_extensions]
+
+    if paths:
+        # Аргументы: обрабатываем только эти файлы
+        files = [Path(p) for p in paths]
+        missing = [str(f) for f in files if not f.is_file()]
+        if missing:
+            print("Файл не найден: " + ", ".join(missing))
+            return
+    else:
+        # Без аргументов: вся папка, как раньше
+        files = [f for f in input_path.iterdir() if f.is_file() and f.suffix.lower() in valid_extensions]
 
     if not files:
         print(f"В папке '{INPUT_DIR}' не найдено изображений.")
@@ -80,4 +91,6 @@ def process_folder():
     print(f"\nГотово! Спрайты сохранены в папку: {OUTPUT_DIR}")
 
 if __name__ == "__main__":
-    process_folder()
+    # python make_sprites.py                — вся папка INPUT_DIR
+    # python make_sprites.py one.webp       — только указанные файлы
+    process_folder(sys.argv[1:])
