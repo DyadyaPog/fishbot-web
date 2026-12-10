@@ -98,7 +98,8 @@ insert into public.migration_order (idx, filename) values
     (79, '78_unique_occupancy.sql'),
     (80, '80_aquarium_progression.sql'),
     (81, '81_aquarium_endgame.sql'),
-    (82, '82_custom_twitch_provider.sql')
+    (82, '82_custom_twitch_provider.sql'),
+    (83, '83_twitch_relink.sql')
 on conflict (idx) do update set filename = excluded.filename;
 
 -- Шаги, которых больше нет: их содержимое перенесено в более поздние файлы

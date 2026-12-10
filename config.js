@@ -11,7 +11,7 @@ window.FISHBOT_CONFIG = {
     supabaseAnonKey: '',
     // Провайдер входа в Supabase Auth. 'custom:twitch' — свой OAuth-провайдер
     // без почты (Custom OAuth в Supabase), 'twitch' — встроенный
-    twitchAuthProvider: 'twitch',
+    twitchAuthProvider: 'custom:twitch',
     // Адрес Edge Function, которая ведёт авторизацию бота для channel:bot:
     // https://<project-ref>.supabase.co/functions/v1/twitch-badge.
     // Публичный адрес: client_secret и service_role живут в Supabase secrets.

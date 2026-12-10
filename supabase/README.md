@@ -107,6 +107,7 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 80 | `80_aquarium_progression.sql` | жизнь аквариума без престижа: таблица `aquarium_state` (планктон, жемчуг, сытость, улучшения, время расчёта), RLS на чтение своих данных; прогресс рыбы — в `aquarium.meta.aq`; RPC `aquarium_settle`/`aquarium_feed`/`aquarium_upgrade` для бота и `aquarium_cabinet_status`/`aquarium_cabinet_feed`/`aquarium_cabinet_upgrade` для кабинета |
 | 81 | `81_aquarium_endgame.sql` | эндгейм-стоки жемчуга: счётчики `exchange_gold`/`exchange_day` в `aquarium_state` для обмена на золото с суточным лимитом; доп. места в аквариуме покупаются за жемчуг через `players.aquarium_extra_slots` (потолок 100 рыб); RPC `aquarium_aq_buy_slot`/`aquarium_aq_exchange` и обёртки `aquarium_cabinet_buy_slot`/`aquarium_cabinet_exchange` |
 | 82 | `82_custom_twitch_provider.sql` | вход через свой Twitch-провайдер `custom:twitch` без почты: `bot_caller_twitch` и `claim_profile` принимают и `twitch`, и `custom:twitch` (старые аккаунты работают) |
+| 83 | `83_twitch_relink.sql` | перенос привязки `accounts.auth_id` на новый вход, если у старого входа тот же Twitch ID от другого провайдера — убирает ошибку «Twitch ID уже привязан к другому аккаунту» после смены провайдера |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -175,6 +176,7 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 80_aquarium_progression.sql
 81_aquarium_endgame.sql
 82_custom_twitch_provider.sql
+83_twitch_relink.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен
