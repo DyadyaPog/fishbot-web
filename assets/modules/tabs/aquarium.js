@@ -190,32 +190,30 @@ export function createAquariumTab(app) {
         return 0;
     }
 
-    /* Итоговая стадия — не ниже стадии по весу. Кормление может поднять её
-       выше, но пойманная крупная рыба сразу остаётся крупной. */
-    function stageOf(meals, weightStage = 0) {
+    /* Вес даёт фору: рыба как будто уже съела столько кормлений, сколько нужно
+       для её весовой стадии. Подросток по весу стартует с 5, поэтому 5
+       кормлений поверх дают 10 — это взрослая. */
+    function effectiveMeals(meals, weightStage = 0) {
         const value = Math.max(0, Math.floor(Number(meals) || 0));
-        const base = Math.min(3, Math.max(0, Math.floor(Number(weightStage) || 0)));
-        let mealStage = 0;
-        if (value >= 40) mealStage = 3;
-        else if (value >= 10) mealStage = 2;
-        else if (value >= 5) mealStage = 1;
-        return Math.max(mealStage, base);
+        const ws = Math.min(3, Math.max(0, Math.floor(Number(weightStage) || 0)));
+        return value + STAGE_LIMITS[ws].from;
     }
 
-    /* Осталось кормлений до следующей стадии. Если стадию дал вес, а кормлений
-       ещё не было, считаем от нижнего порога текущей стадии: взрослая — от 20.
-       Вес даёт стартовый бонус к прогрессу, но каждое кормление всё равно
-       уменьшает остаток. */
+    /* Итоговая стадия по прогрессу: реальные кормления плюс фора за вес. */
+    function stageOf(meals, weightStage = 0) {
+        const total = effectiveMeals(meals, weightStage);
+        if (total >= 40) return 3;
+        if (total >= 10) return 2;
+        if (total >= 5) return 1;
+        return 0;
+    }
+
+    /* Осталось кормлений до следующей стадии. */
     function mealsToNext(meals, stage, weightStage = 0) {
-        const value = Math.max(0, Math.floor(Number(meals) || 0));
-        const current = Math.min(3, Math.max(0, Math.floor(Number(stage) || 0)));
-        if (current >= 3) return 0;
-        /* Нижний порог текущей стадии: если стадию дал вес, счёт идёт от неё.
-           Раньше порог прибавлялся к уже съеденным кормлениям, и остаток
-           сразу становился нулём — карточка врала про «максимальный размер». */
-        const floor = STAGE_LIMITS[current].from;
-        const nextFrom = STAGE_LIMITS[current + 1].from;
-        return Math.max(0, nextFrom - Math.max(value, floor));
+        const total = effectiveMeals(meals, weightStage);
+        if (total >= 40) return 0;
+        const nextFrom = total >= 10 ? 40 : (total >= 5 ? 10 : 5);
+        return Math.max(0, nextFrom - total);
     }
 
     /* Что улучшение даёт на текущем уровне — без похода в подсказку. */
@@ -240,9 +238,8 @@ export function createAquariumTab(app) {
         const limit = STAGE_LIMITS[stage];
         if (!limit || limit.to == null) return 100;
         const span = limit.to + 1 - limit.from;
-        /* Кормления ниже порога стадии (её дал вес) считаются как порог. */
-        const effective = Math.max(limit.from, Math.max(0, Math.floor(Number(meals) || 0)));
-        return Math.max(0, Math.min(100, Math.round(((effective - limit.from) / span) * 100)));
+        const total = effectiveMeals(meals, weightStage);
+        return Math.max(0, Math.min(100, Math.round(((total - limit.from) / span) * 100)));
     }
 
     /* Граммы в килограммы: 350 → 0.350 кг, 130000 → 130.0 кг. */
@@ -532,9 +529,13 @@ export function createAquariumTab(app) {
             facts.push(`<span class="aq-fish-lock" title="Нельзя выловить 12 часов после запуска">🔒 до ${esc(formatDateTime(until))} · ${esc(formatTimeLeft(until))}</span>`);
         }
 
-        const mealsText = fish.next > 0
-            ? `${fish.meals} кормлений · ещё ${fish.next} до «${STAGE_NAMES[fish.stage + 1]}»`
-            : `${fish.meals} кормлений · максимальный размер`;
+        /* Фора за вес видна в тексте, чтобы 5 кормлений и «взрослая» не спорили. */
+        const weightBoost = STAGE_LIMITS[fish.weightStage]
+            ? STAGE_LIMITS[fish.weightStage].from
+            : 0;
+        const mealsText = `${fish.meals} кормлений${weightBoost > 0 && fish.stage < 3 ? ` (+${weightBoost} за вес)` : ''} · ${fish.next > 0
+            ? `ещё ${fish.next} до «${STAGE_NAMES[fish.stage + 1]}»`
+            : 'максимальный размер'}`;
 
         return `<li class="aquarium-row aq-fish aq-fish-${source}${fish.locked ? ' is-locked' : ''}"
                 draggable="${fish.locked ? 'false' : 'true'}"

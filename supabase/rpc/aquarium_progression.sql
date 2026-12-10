@@ -229,14 +229,21 @@ returns integer
 language sql
 immutable
 as $$
-    select greatest(
-        public.aquarium_aq_stage(coalesce(p_meals, 0)),
-        least(3, greatest(0, coalesce(p_weight_stage, 0)))
+    /* Вес даёт фору: к кормлениям прибавляется нижний порог весовой стадии.
+       Подросток по весу стартует с 5, поэтому 5 кормлений дают 10 — взрослую. */
+    select public.aquarium_aq_stage(
+        coalesce(p_meals, 0)
+        + case least(3, greatest(0, coalesce(p_weight_stage, 0)))
+              when 3 then 40
+              when 2 then 10
+              when 1 then 5
+              else 0
+          end
     );
 $$;
 
 comment on function public.aquarium_aq_total_stage(integer, integer) is
-    'Итоговая стадия рыбы: максимум из стадии по кормлениям и стадии по весу.';
+    'Итоговая стадия рыбы: кормления плюс фора за вес (нижний порог весовой стадии).';
 
 -- ---------------------------------------------------------------------------
 -- Стадия рыбы по meta: число кормлений и вес внутри диапазона вида.
@@ -257,7 +264,7 @@ as $$
 $$;
 
 comment on function public.aquarium_aq_fish_stage(jsonb) is
-    'Стадия рыбы из aquarium.meta: максимум из стадии по кормлениям и по весу.';
+    'Стадия рыбы из aquarium.meta: кормления плюс фора за вес.';
 
 -- ---------------------------------------------------------------------------
 -- Сколько кормлений осталось до следующей стадии с учётом веса.
@@ -270,20 +277,25 @@ returns integer
 language sql
 immutable
 as $$
-    select greatest(0, case s.stage
-        when 3 then 0
-        when 2 then 40 - greatest(s.meals, 10)
-        when 1 then 10 - greatest(s.meals, 5)
-        else 5 - s.meals
+    select greatest(0, case
+        when t.total >= 40 then 0
+        when t.total >= 10 then 40 - t.total
+        when t.total >= 5  then 10 - t.total
+        else 5 - t.total
     end)
       from (
-          select coalesce(p_meals, 0) as meals,
-                 public.aquarium_aq_total_stage(p_meals, p_weight_stage) as stage
-      ) s;
+          select coalesce(p_meals, 0)
+               + case least(3, greatest(0, coalesce(p_weight_stage, 0)))
+                     when 3 then 40
+                     when 2 then 10
+                     when 1 then 5
+                     else 0
+                 end as total
+      ) t;
 $$;
 
 comment on function public.aquarium_aq_total_next(integer, integer) is
-    'Сколько кормлений осталось до следующей стадии с учётом веса; порог текущей стадии не прибавляется к кормлениям повторно.';
+    'Сколько кормлений осталось до следующей стадии: от прогресса с форой за вес.';
 
 -- ---------------------------------------------------------------------------
 -- Уровень одного улучшения из jsonb. Нет ключа — 0.
