@@ -375,6 +375,7 @@ async function loadItemsCatalog(force) {
             if (raw && now - at < ITEMS_CACHE_TTL) {
                 const arr = JSON.parse(raw);
                 state.itemsCatalog = new Map((arr || []).map((x) => [String(x.id), {
+                    id: String(x.id),
                     name: x.name, rarity: x.rarity, price: x.price, kind: x.kind, description: x.description,
                     image_path: x.image_path || null,
                     sprite_path: x.sprite_path || null,
@@ -393,6 +394,7 @@ async function loadItemsCatalog(force) {
             .select('id,name,rarity,price,kind,description,image_path,sprite_path,type_modifiers,rarity_modifiers');
         if (error) throw error;
         state.itemsCatalog = new Map((data || []).map((x) => [String(x.id), {
+            id: String(x.id),
             name: x.name, rarity: x.rarity, price: x.price, kind: x.kind, description: x.description,
             image_path: x.image_path || null,
             sprite_path: x.sprite_path || null,
@@ -1086,15 +1088,21 @@ function storageUrl(bucket, file) {
 
 function fishImageUrl(item) {
     if (!item) return '';
-    const demoId = /^fish_(common|uncommon|rare|epic|legendary|mythic|trash|treasure|hidden)_\d+$/i.exec(String(item.id || ''));
+    /* Мета из справочника приходит без id: берём item_id, чтобы в путь
+       не попало "undefined.webp". */
+    const itemId = item.id != null && String(item.id).trim() !== ''
+        ? String(item.id)
+        : (item.item_id != null ? String(item.item_id) : '');
+    if (!itemId && !item.image_path) return '';
+    const demoId = /^fish_(common|uncommon|rare|epic|legendary|mythic|trash|treasure|hidden)_\d+$/i.exec(itemId);
     if (state.demo) {
         // Демо тянет картинки из Supabase Storage (БАЗА), а не из гита.
         const name = demoId
             ? (DEMO_FISH_IMAGES[demoId[1].toLowerCase()] || 'perch')
-            : String(item.id || 'perch');
+            : (itemId || 'perch');
         return storageUrl('fish-images-full', `${name}.webp`);
     }
-    let path = item.image_path ? String(item.image_path) : `assets/fish-images/${item.id}.webp`;
+    let path = item.image_path ? String(item.image_path) : `assets/fish-images/${itemId}.webp`;
     if (demoId) {
         path = `assets/fish-images/${DEMO_FISH_IMAGES[demoId[1].toLowerCase()] || 'perch'}.webp`;
     }

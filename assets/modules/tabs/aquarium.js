@@ -390,23 +390,6 @@ export function createAquariumTab(app) {
             };
         });
         if (channelIndex !== 0) return base.slice(0, 4);
-        /* Тайная уникальная рыба — трофей: тип проверяется без базы и сети. */
-        base.push({
-            id: `demo-aquarium-${channelIndex}-trophy`,
-            itemId: 'iuy',
-            fishType: 'trophy',
-            name: 'Тень Последнего Заброса',
-            rarity: 'hidden',
-            unique: true,
-            weight: 250000,
-            minWeight: 250000,
-            maxWeight: 250000,
-            price: 6000,
-            caughtAt: new Date(now - 12 * 60000).toISOString(),
-            addedAt: null,
-            locked: false,
-            aq: { meals: 0 }
-        });
         [0].forEach((sourceIndex) => {
             base.push({
                 ...base[sourceIndex],
@@ -558,7 +541,7 @@ export function createAquariumTab(app) {
                 data-drag-id="${esc(fish.id)}"
                 data-aquarium-locked="${fish.locked ? '1' : '0'}"
                 tabindex="0">
-            <img class="aquarium-thumb aq-fish-thumb" data-src="${esc(fishImageUrl(itemMeta(fish.itemId) || { id: fish.itemId }))}" alt="" loading="lazy" draggable="false">
+            <img class="aquarium-thumb aq-fish-thumb" data-src="${esc(fishImageUrl({ ...(itemMeta(fish.itemId) || {}), id: fish.itemId }))}" alt="" loading="lazy" draggable="false">
             <div class="aq-fish-body">
                 <div class="aq-fish-top">
                     <span class="aq-fish-name">${esc(fish.name)}</span>

@@ -23,5 +23,5 @@ window.FISHBOT_CONFIG = {
     // 13 — вход через свой Twitch-провайдер без почты (шаг 82).
     schemaVersion: 13,
     // Общая версия набора картинок рыб: при обновлении изображений поднимайте это число.
-    imagesVersion: 8
+    imagesVersion: 9
 };
