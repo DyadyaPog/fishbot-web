@@ -121,11 +121,16 @@ returns text
 language sql
 immutable
 as $$
-    select lower(btrim(coalesce(p_meta ->> 'fish_type', p_meta ->> 'fishType', '')));
+    select case
+        /* Трофей — уникальная тайная рыба: тип важнее старого fish_type. */
+        when lower(coalesce(p_meta ->> 'rarity', '')) = 'hidden'
+          or coalesce(p_meta ->> 'unique', 'false') = 'true' then 'trophy'
+        else lower(btrim(coalesce(p_meta ->> 'fish_type', p_meta ->> 'fishType', '')))
+    end;
 $$;
 
 comment on function public.aquarium_aq_fish_type(jsonb) is
-    'Тип рыбы из aquarium.meta: fish_type или fishType, в нижнем регистре.';
+    'Тип рыбы из aquarium.meta: trophy для тайной или уникальной рыбы, иначе fish_type или fishType в нижнем регистре.';
 
 -- ---------------------------------------------------------------------------
 -- Вклад типа в жемчуг: surface ×0.8, bottom ×1.2, predator ×0.9, ambush ×1.3,
@@ -416,6 +421,7 @@ declare
     v_eel         integer := 0;
     v_drift       integer := 0;
     v_jelly       integer := 0;
+    v_trophy      integer := 0;
     v_species     integer := 0;
     v_flat_plankton integer := 0;
     v_eel_mult    numeric := 1;
@@ -458,6 +464,9 @@ begin
                lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
            )), 0),
            coalesce(sum(case
+               /* Трофей даёт свои 30 жемчуга в час и не получает тип/стадию; */
+               /* общие бонусы (свет, хранители, сытость) применяются ниже.   */
+               when public.aquarium_aq_fish_type(a.meta) = 'trophy' then 30
                when public.aquarium_aq_fish_stage(a.meta) >= 2
                then public.aquarium_aq_pearl_rarity(
                         lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
@@ -474,10 +483,11 @@ begin
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'eel'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'drift'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'jelly'),
+           count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'trophy'),
            count(distinct a.item_id)::integer
       into v_fish_count, v_adults, v_plankton, v_pearl_units,
            v_surface, v_midwater, v_bottom, v_predator,
-           v_ambush, v_eel, v_drift, v_jelly, v_species
+           v_ambush, v_eel, v_drift, v_jelly, v_trophy, v_species
       from aquarium a
       left join items it on it.id = a.item_id
      where a.channel_id = p_channel_id
@@ -531,6 +541,7 @@ begin
             'eel',      v_eel,
             'drift',    v_drift,
             'jelly',    v_jelly,
+            'trophy',   v_trophy,
             'species',  v_species,
             'pearlUnits',  round(v_pearl_units, 2),
             'planktonFlat', v_flat_plankton,
@@ -580,6 +591,7 @@ declare
     v_eel         integer := 0;
     v_drift       integer := 0;
     v_jelly       integer := 0;
+    v_trophy      integer := 0;
     v_species     integer := 0;
     v_flat_plankton integer := 0;
     v_eel_mult    numeric := 1;
@@ -610,6 +622,9 @@ begin
                lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
            )), 0),
            coalesce(sum(case
+               /* Трофей даёт свои 30 жемчуга в час и не получает тип/стадию; */
+               /* общие бонусы (свет, хранители, сытость) применяются ниже.   */
+               when public.aquarium_aq_fish_type(a.meta) = 'trophy' then 30
                when public.aquarium_aq_fish_stage(a.meta) >= 2
                then public.aquarium_aq_pearl_rarity(
                         lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
@@ -626,10 +641,11 @@ begin
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'eel'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'drift'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'jelly'),
+           count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'trophy'),
            count(distinct a.item_id)::integer
       into v_fish_count, v_adults, v_plankton, v_pearl_units,
            v_surface, v_midwater, v_bottom, v_predator,
-           v_ambush, v_eel, v_drift, v_jelly, v_species
+           v_ambush, v_eel, v_drift, v_jelly, v_trophy, v_species
       from aquarium a
       left join items it on it.id = a.item_id
      where a.channel_id = p_channel_id
@@ -751,6 +767,11 @@ begin
         return jsonb_build_object('ok', false, 'code', 'not_found');
     end if;
 
+    /* Трофей не растёт: кормление только тратило бы планктон. */
+    if public.aquarium_aq_fish_type(v_fish.meta) = 'trophy' then
+        return jsonb_build_object('ok', false, 'code', 'not_feedable', 'reason', 'trophy');
+    end if;
+
     v_rarity := lower(coalesce(
         nullif(v_fish.meta ->> 'rarity', ''),
         (select it.rarity from items it where it.id = v_fish.item_id),
@@ -822,7 +843,7 @@ begin
 end $$;
 
 comment on function public.aquarium_aq_feed(bigint, bigint, text, bigint) is
-    'Кормит одну рыбу за 100 планктона плюс надбавка за редкость (на 10% дешевле при труженике): +1 кормление, +25 сытости; размер зависит от веса и растёт на 5/10/40 кормлениях.';
+    'Кормит одну рыбу за 100 планктона плюс надбавка за редкость (на 10% дешевле при труженике): +1 кормление, +25 сытости; размер зависит от веса и растёт на 5/10/40 кормлениях. Трофей не кормится: ответ not_feedable, планктон не тратится.';
 
 -- ---------------------------------------------------------------------------
 -- Покупка улучшения за жемчуг и золото. Цены и максимум — из aquarium_aq_upgrades,

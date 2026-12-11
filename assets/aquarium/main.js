@@ -148,6 +148,16 @@
             depth: [0.18, 0.86], cruise: 22, burst: 85, turn: 0.8,
             wander: 0.4, curiosity: 60, fear: 85, schooling: 0.25,
             tailHz: 0.5, amp: 0.05
+        },
+        /* Трофей — уникальная тайная рыба: едва плывёт в толще воды, никогда
+           не ускоряется и реагирует, когда рядом проплывает другая рыба. */
+        trophy: {
+            depth: [0.35, 0.65], cruise: 7, burst: 7, turn: 0.5,
+            wander: 0.25, curiosity: 40, fear: 40, schooling: 0,
+            tailHz: 0.45, amp: 0.03, noBurst: true,
+            /* Скорость разворота та же, но разворачивается намного реже:
+               длинная пауза между сменами направления. */
+            flipCooldown: 20
         }
     };
 
@@ -180,6 +190,7 @@
             id: id || `${itemId}-${Math.random().toString(36).slice(2, 8)}`,
             itemId,
             fishType: (row && (row.fishType || row.fish_type)) || null,
+            unique: Boolean(row && (row.unique || row.is_unique)),
             spritePath: (row && (row.spritePath || row.sprite_path)) || null,
             name: String((row && row.name) || itemId || 'Рыба'),
             rarity,
@@ -192,6 +203,8 @@
 
     function inferProfile(row) {
         const type = String(row.fishType || '').trim().toLowerCase();
+        /* Тайная или уникальная рыба — трофей, даже если в meta старый тип. */
+        if (row.unique || String(row.rarity || '').toLowerCase() === 'hidden') return 'trophy';
         if (PROFILES[type]) return type;
         const id = String(row.itemId || '').toLowerCase();
         if (JELLY_WORDS.test(id) || /^(jelly|medusa)/.test(type)) return 'jelly';
@@ -591,6 +604,7 @@
                максимальному для вида, тем больше L.*/
             const L = fishLength(row) * 0.8 * (0.8 + 0.5 * weightRatio(row));
             const jelly = inferProfile(row) === 'jelly';
+            const trophy = inferProfile(row) === 'trophy';
             const radius = jelly ? L * 0.2 : L * 0.15;
             const profile = PROFILES[inferProfile(row)];
             const x = window.Phaser.Math.Between(this.tank.x + 40, this.tank.x + this.tank.w - 40);
@@ -665,6 +679,15 @@
                     glow.setVisible(false);
                     container.add(glow);
                 }
+            } else if (trophy && hasSprite) {
+                /* Свечение трофея включается только на касание другой рыбы. */
+                glow = this.add.image(0, 0, spriteKey).setOrigin(0.5, 0.5);
+                const scale = Math.max(0.02, L / Math.max(1, glow.width));
+                glow.setScale(scale);
+                glow.setBlendMode(window.Phaser.BlendModes.ADD);
+                glow.setAlpha(0);
+                glow.setVisible(false);
+                container.add(glow);
             } else {
                 /* Свечение у обычных рыб не нужно: статичный силуэт поверх
                    изогнутого тела выглядел бы второй рыбой. */
@@ -686,6 +709,11 @@
                 fishType: row.fishType,
                 weight: row.weight,
                 jelly,
+                trophy,
+                unique: Boolean(row.unique),
+                reactUntil: 0,
+                reactCooldown: 0,
+                reactGlow: 0,
                 baseScaleX,
                 baseScaleY,
                 useSprite,
@@ -904,6 +932,7 @@
 
             this.fish.forEach((fish) => this.updateFish(fish, dt, pointer, pointerActive, time));
             this.resolveCollisions();
+            this.updateTrophyReactions(time);
             if (this.speedFx) this.speedFx.clear();
             this.fish.forEach((fish) => {
                 this.applyBounds(fish);
@@ -915,15 +944,16 @@
 
         updateFish(fish, dt, pointer, pointerActive, time) {
             const p = fish.profile;
+            const noBurst = p.noBurst === true;
             const wasDragging = fish.dragging;
             fish.wanderTimer -= dt;
-            /* Во время перетаскивания рывки не планируются и не идут. */
-            if (!wasDragging) fish.burstWait -= dt;
-            if (!wasDragging && fish.burstWait <= 0) {
+            /* Во время перетаскивания и у трофея рывки не планируются. */
+            if (!wasDragging && !noBurst) fish.burstWait -= dt;
+            if (!wasDragging && !noBurst && fish.burstWait <= 0) {
                 fish.burstLeft = 0.7 + Math.random() * 1.2;
                 fish.burstWait = 2.5 + Math.random() * 5.5;
             }
-            if (wasDragging) fish.burstLeft = 0;
+            if (wasDragging || noBurst) fish.burstLeft = 0;
             else fish.burstLeft = Math.max(0, fish.burstLeft - dt);
             fish.turnHold = Math.max(0, fish.turnHold - dt);
             fish.turnCooldown = Math.max(0, fish.turnCooldown - dt);
@@ -936,7 +966,7 @@
                набирает ход заметно быстрее, чем потом его теряет. */
             /* Максимальная скорость рывка — вдвое выше прежней: pace
                разгоняется до 3.8 вместо 1.9, крейсерская скорость та же. */
-            const paceTarget = wasDragging ? 1 : (fish.burstLeft > 0 ? 3.8 : 1);
+            const paceTarget = wasDragging ? 1 : (!noBurst && fish.burstLeft > 0 ? 3.8 : 1);
             const paceRate = paceTarget > fish.pace ? 3.4 : 0.75;
             fish.pace += (paceTarget - fish.pace) * Math.min(1, paceRate * dt);
 
@@ -1082,6 +1112,9 @@
                рыба не должна тормозить и крутиться на месте, но и не должна
                ускоряться в новую сторону до того, как развернётся. */
             const blockedTurn = pendingTurn && fish.turnHold > 0;
+            /* Трофей ждёт паузу между разворотами лёжа на прежнем курсе:
+               он не замирает, а медленно плывёт туда же, куда и плыл. */
+            const holdingCourse = noBurst && pendingTurn && fish.turnCooldown > 0;
             /* Разворот важнее разгона: пока он не закончен, рывок ждёт,
                чтобы не останавливать поворот на время ускорения. */
             /* Разворот считается незавершённым, пока корпус не довернул почти
@@ -1091,15 +1124,15 @@
                 (pendingTurn || turnAlignment < 0.95);
             const speeding = speedingActive && !turnActive;
 
-            if (speeding || blockedTurn) {
+            if (speeding || blockedTurn || holdingCourse) {
                 /* Во время разгона или ожидания разворота тянем строго по
                    текущему носу: рыба сохраняет курс и не ускоряется в
                    новую сторону. */
                 ax = Math.cos(fish.heading);
                 ay = Math.sin(fish.heading);
-                if (speeding) desiredHeading = fish.heading;
+                if (speeding || holdingCourse) desiredHeading = fish.heading;
             }
-            const turning = !wasDragging && !speeding && !blockedTurn &&
+            const turning = !wasDragging && !speeding && !blockedTurn && !holdingCourse &&
                 (pendingTurn || turnAlignment < 0.55);
 
             /* Торможение у цели и небольшой импульс по текущему курсу не дают
@@ -1156,7 +1189,8 @@
             }
 
             const speed = Math.hypot(fish.vx, fish.vy);
-            const maxSpeed = wasDragging ? 1500 : p.burst;
+            /* Трофей никогда не разгоняется: даже толчок остаётся в пределах крейсера. */
+            const maxSpeed = wasDragging ? 1500 : (p.noBurst ? p.cruise * 1.05 : p.burst);
             if (speed > maxSpeed) {
                 fish.vx = fish.vx / speed * maxSpeed;
                 fish.vy = fish.vy / speed * maxSpeed;
@@ -1189,8 +1223,8 @@
                         fish.turnVote = 0;
                         fish.turnHold = 0.8;
                         /* Пауза между разворотами: иначе при частой смене
-                           цели рыба крутится на месте. */
-                        fish.turnCooldown = 2.2;
+                           цели рыба крутится на месте. У трофея она длинная. */
+                        fish.turnCooldown = p.flipCooldown || 2.2;
                     }
                 } else {
                     fish.turnVote = 0;
@@ -1201,6 +1235,33 @@
             fish.heading = window.Phaser.Math.Angle.RotateTo(
                 fish.heading, desiredHeading, p.turn * dt * 1.8
             );
+        }
+
+        /* Трофей реагирует на касание: короткий всплеск и слабый толчок. */
+        updateTrophyReactions(time) {
+            this.fish.forEach((trophy) => {
+                if (!trophy.trophy || time < (trophy.reactCooldown || 0)) return;
+                const circles = this.bodyCircles(trophy);
+                let hit = null;
+                this.fish.forEach((other) => {
+                    if (hit || other === trophy) return;
+                    this.bodyCircles(other).forEach((b) => {
+                        if (hit) return;
+                        circles.forEach((a) => {
+                            if (Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r + 6) hit = other;
+                        });
+                    });
+                });
+                if (!hit) return;
+                trophy.reactUntil = time + 1600;
+                trophy.reactCooldown = time + 2800;
+                const dx = trophy.x - hit.x;
+                const dy = trophy.y - hit.y;
+                const d = Math.hypot(dx, dy) || 1;
+                trophy.vx += dx / d * 14;
+                trophy.vy += dy / d * 14;
+                this.pickTarget(trophy);
+            });
         }
 
         /* Тело рыбы — не точка у головы: три-четыре круга вдоль корпуса
@@ -1366,6 +1427,9 @@
                 1
             );
             fish.speedGlow += (glowTarget - fish.speedGlow) * (1 - Math.exp(-10 * dt));
+            /* Вспышка трофея на касание: мягко загорается и гаснет. */
+            const reactTarget = fish.trophy && time < fish.reactUntil ? 1 : 0;
+            fish.reactGlow += (reactTarget - fish.reactGlow) * (1 - Math.exp(-7 * dt));
             /* Визуальная позиция догоняет физическую: удары, расталкивание
                и смена цели не выглядят резким рывком. */
             const follow = fish.dragging ? 1 : 1 - Math.exp(-24 * dt);
@@ -1437,7 +1501,8 @@
                         Math.min(1, fish.length / 85);
                     const phase = time / 1000 * Math.PI * 2 * tailFreq +
                         fish.phase;
-                    const amp = Math.max(2, H * p.amp);
+                    const amp = Math.max(2, H * p.amp *
+                        (fish.trophy ? 1 + fish.reactGlow * 0.8 : 1));
                     /* Phaser-верёвка живёт в локальных координатах от -W/2
                        до +W/2, поэтому и точки держим вокруг центра тела.
                        Иначе контейнер вращается вокруг головы, а не вокруг
@@ -1458,8 +1523,14 @@
             }
             if (fish.glow) {
                 fish.glow.y = 0;
-                if (fish.glow.visible !== active) fish.glow.setVisible(active);
-                fish.glow.setAlpha(active ? 0.22 + 0.06 * Math.sin(time / 180) : 0);
+                if (fish.trophy) {
+                    const show = fish.reactGlow > 0.03;
+                    if (fish.glow.visible !== show) fish.glow.setVisible(show);
+                    fish.glow.setAlpha(0.10 + 0.35 * fish.reactGlow);
+                } else {
+                    if (fish.glow.visible !== active) fish.glow.setVisible(active);
+                    fish.glow.setAlpha(active ? 0.22 + 0.06 * Math.sin(time / 180) : 0);
+                }
             }
             if (fish.dragging) {
                 fish.zone.setPosition(fish.dragX - fish.x, fish.dragY - fish.y);

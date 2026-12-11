@@ -19,7 +19,7 @@ Twitch: зритель видит свой баланс, уровень и ул�
 | Магазин | Витрина снаряжения по шести страницам редкости | RPC `shop_items` |
 | Артефакты | Отдельный магазин артефактов: страницы по редкости, диапазоны статов, метка занятого типа; покупка, пока бот открыл окно | RPC `shop_items`, `buy_artifact` |
 | Коллекция | Пойманные когда-либо рыбы канала: прогресс по видам и картинки | RPC `my_caught_fish_ids`, `items_public.image_path` |
-| Аквариум | Рыбы на сцене и в списке, кормление, размеры, планктон, жемчуг и улучшения | `aquarium`, RPC `aquarium_capacity`, `aquarium_cabinet_status` / `aquarium_cabinet_feed` / `aquarium_cabinet_upgrade` (шаг 80) |
+| Аквариум | Рыбы на сцене и в списке, кормление, размеры, типы рыб (включая трофей — уникальную тайную рыбу), планктон, жемчуг и улучшения | `aquarium`, RPC `aquarium_capacity`, `aquarium_cabinet_status` / `aquarium_cabinet_feed` / `aquarium_cabinet_upgrade` (шаг 80) |
 | Отзыв | Форма отзыва о канале только для вошедших игроков | RPC `submit_player_feedback` |
 | Бот на канале | Стример подключает бота к своему каналу и отключает его — без правки `.env` и без перезапуска бота; статус значка чат-бота | `my_bot_channel`, `request_bot_channel` / `disable_bot_channel`, RPC `bot_heartbeat` |
 

@@ -7,8 +7,8 @@
 // механику можно было проверить без сети и без базы.
 
 import {
-    TYPE_RULES, TYPE_KEYS, TROPHY_PEARL_MULT, FEED_PRICE_FACTOR, PREDATOR_SATIETY_FACTOR,
-    pearlCoef, rarityPearl, typeEffectLabel, typeMods
+    TYPE_RULES, TYPE_KEYS, FEED_PRICE_FACTOR, PREDATOR_SATIETY_FACTOR,
+    fishTypeOf, fishPearlUnits, typeEffectLabel, typeMods
 } from '../aquarium-types.js';
 
 export function createAquariumTab(app) {
@@ -119,7 +119,7 @@ export function createAquariumTab(app) {
         const counts = {};
         TYPE_KEYS.forEach((key) => { counts[key] = 0; });
         (fish || []).forEach((row) => {
-            const type = String(row && (row.fishType || row.fish_type) || '').toLowerCase();
+            const type = fishTypeOf(row);
             if (counts[type] != null) counts[type] += 1;
         });
         return counts;
@@ -128,12 +128,10 @@ export function createAquariumTab(app) {
     function typeStats(fish) {
         const counts = typeCounts(fish);
         const adults = (fish || []).filter((row) => stageOf(row.aq && row.aq.meals, weightStageOf(row)) >= 2);
-        const pearlUnits = adults.reduce((sum, row) => {
-            const type = String(row && (row.fishType || row.fish_type) || '').toLowerCase();
-            /* Трофей даёт +50% жемчуга, редкость — базу жемчуга: как в SQL. */
-            const trophy = stageOf(row.aq && row.aq.meals, weightStageOf(row)) >= 3
-                ? TROPHY_PEARL_MULT : 1;
-            return sum + rarityPearl(row.rarity) * pearlCoef(type) * trophy;
+        /* Трофей даёт свои 30 💎/ч, остальным — редкость, тип и стадия трофея. */
+        const pearlUnits = (fish || []).reduce((sum, row) => {
+            const stage = stageOf(row.aq && row.aq.meals, weightStageOf(row));
+            return sum + fishPearlUnits(row, stage);
         }, 0);
         const species = new Set((fish || [])
             .map((row) => row && (row.itemId || row.item_id))
@@ -267,7 +265,8 @@ export function createAquariumTab(app) {
             price: Number(source === 'aquarium' ? row.price : (row.sell_price != null ? row.sell_price : row.price)) || 0,
             quantity: Number(row.quantity) || 1,
             unique: Boolean(row.unique),
-            fishType: row.fishType || null,
+            fishType: fishTypeOf(row),
+            isTrophy: fishTypeOf(row) === 'trophy',
             meals,
             weightStage,
             stage,
@@ -391,6 +390,23 @@ export function createAquariumTab(app) {
             };
         });
         if (channelIndex !== 0) return base.slice(0, 4);
+        /* Тайная уникальная рыба — трофей: тип проверяется без базы и сети. */
+        base.push({
+            id: `demo-aquarium-${channelIndex}-trophy`,
+            itemId: 'iuy',
+            fishType: 'trophy',
+            name: 'Тень Последнего Заброса',
+            rarity: 'hidden',
+            unique: true,
+            weight: 250000,
+            minWeight: 250000,
+            maxWeight: 250000,
+            price: 6000,
+            caughtAt: new Date(now - 12 * 60000).toISOString(),
+            addedAt: null,
+            locked: false,
+            aq: { meals: 0 }
+        });
         [0].forEach((sourceIndex) => {
             base.push({
                 ...base[sourceIndex],
@@ -482,7 +498,7 @@ export function createAquariumTab(app) {
         }).join('');
 
         const facts = [];
-        if (fish.weight) {
+        if (fish.weight && !fish.isTrophy) {
             const range = fish.minWeight && fish.maxWeight
                 ? ` <i>· вид ${kg(fish.minWeight)}–${kg(fish.maxWeight)}</i>`
                 : '';
@@ -494,7 +510,7 @@ export function createAquariumTab(app) {
         if (fish.caughtAt) {
             facts.push(`<span title="Когда поймана">🎣 ${esc(relativeTime(fish.caughtAt))}</span>`);
         }
-        if (fish.price) {
+        if (fish.price && !fish.isTrophy) {
             facts.push(`<span title="${source === 'aquarium' ? 'Цена, за которую рыба была поймана' : 'Цена продажи'} ">💰 ${fmt(fish.price)}</span>`);
         }
         if (source === 'bag' && fish.quantity > 1) {
@@ -512,16 +528,13 @@ export function createAquariumTab(app) {
             facts.push(`<span title="Как рыба ведёт себя в аквариуме и что даёт аквариуму">🌊 ${esc(FISH_TYPE_LABELS[fish.fishType] || fish.fishType)}${effect ? ` · ${esc(effect.label)}` : ''}</span>`);
         }
         if (source === 'aquarium') {
-            /* Жемчуг этой рыбы в час: редкость, тип, трофей, свет, хранители и сытость. */
-            const pearls = fish.stage >= 2
-                ? rarityPearl(fish.rarity)
-                    * pearlCoef(fish.fishType)
-                    * (fish.stage >= 3 ? TROPHY_PEARL_MULT : 1)
-                    * pearlMult
-                : 0;
-            const title = fish.stage >= 2
-                ? 'Жемчуг в час от этой рыбы: редкость, тип, трофей, свет, хранители и поправка на сытость'
-                : 'Жемчуг дают только взрослые рыбы';
+            /* Жемчуг этой рыбы в час: база, свет, хранители и сытость. */
+            const pearls = fishPearlUnits(fish, fish.stage) * pearlMult;
+            const title = fish.isTrophy
+                ? 'Трофей даёт 30 💎/ч; свет, хранители и сытость действуют как для всех'
+                : (fish.stage >= 2
+                    ? 'Жемчуг в час от этой рыбы: редкость, тип, трофей, свет, хранители и поправка на сытость'
+                    : 'Жемчуг дают только взрослые рыбы');
             facts.push(`<span title="${title}">💎 ${rate(pearls)}/ч</span>`);
         }
 
@@ -553,14 +566,14 @@ export function createAquariumTab(app) {
                     <span class="aq-fish-code" title="Номер строки и id вида">#${esc(fish.id)} · ${esc(fish.itemId)}</span>
                 </div>
                 <div class="aq-fish-facts">${facts.join('')}</div>
-                <div class="aq-fish-growth">
+                ${fish.isTrophy ? '' : `<div class="aq-fish-growth">
                     <span class="aq-phases">${phases}</span>
                     <span class="aq-fish-meals">${esc(mealsText)}</span>
                 </div>
-                <span class="aq-fish-bar" title="Прогресс до следующего размера"><i style="width:${stageProgress(fish.meals, fish.stage, fish.weightStage)}%"></i></span>
+                <span class="aq-fish-bar" title="Прогресс до следующего размера"><i style="width:${stageProgress(fish.meals, fish.stage, fish.weightStage)}%"></i></span>`}
             </div>
             <span class="aq-fish-actions">
-                ${source === 'aquarium' ? `<button class="aquarium-row-action aquarium-feed" type="button"
+                ${source === 'aquarium' && !fish.isTrophy ? `<button class="aquarium-row-action aquarium-feed" type="button"
                     data-aquarium-feed="${esc(fish.id)}"
                     title="${canFeed ? `Покормить за ${feedCost} планктона` : `Нужно ${feedCost} планктона`}"
                     aria-label="Покормить рыбу"
@@ -638,8 +651,10 @@ export function createAquariumTab(app) {
             : 0;
         const actualPearls = stats.pearlUnits * (1 + 0.20 * lightLevel)
             * stats.ambushMult;
-        const pearlsPct = stats.adults > 0
-            ? Math.round((actualPearls / stats.adults - 1) * 100)
+        /* Процент считается от базы жемчуга, а не от числа рыб: трофей
+           добавляет 30 💎/ч и не должен раздувать бонус света и хранителей. */
+        const pearlsPct = stats.pearlUnits > 0
+            ? Math.round((actualPearls / stats.pearlUnits - 1) * 100)
             : 0;
         const satietySavePct = Math.round(0.08 * filterLevel * 100);
         const productionPct = Math.round((0.25 + 0.75 * satiety / 100) * 100);
@@ -653,7 +668,9 @@ export function createAquariumTab(app) {
         if (lightLevel) pearlParts.push(`свет +${lightLevel * 20}% к жемчугу`);
         TYPE_KEYS.forEach((key) => {
             const rule = TYPE_RULES[key];
-            if (counts[key] && rule.pearl !== 1) pearlParts.push(`${rule.role} ×${rule.pearl} к жемчугу`);
+            if (!counts[key]) return;
+            if (rule.pearlBase != null) pearlParts.push(`${rule.role} ${rule.pearlBase} 💎/ч`);
+            else if (rule.pearl !== 1) pearlParts.push(`${rule.role} ×${rule.pearl} к жемчугу`);
         });
         if (counts.ambush) pearlParts.push(`хранители +${Math.min(TYPE_RULES.ambush.speciesCapPct, stats.species * TYPE_RULES.ambush.speciesPct)}% за виды`);
         const satietyParts = [];
@@ -1024,6 +1041,8 @@ export function createAquariumTab(app) {
         if (!aq) return { ok: false, code: 'no_state' };
         const fish = (channel.aquarium || []).find((row) => String(row.id) === String(aquariumId));
         if (!fish) return { ok: false, code: 'not_found' };
+        /* Трофей не растёт: кормление только тратило бы планктон. */
+        if (fishTypeOf(fish) === 'trophy') return { ok: false, code: 'not_feedable' };
         const cost = feedCostFor(fish.rarity, hasMidwater(channel.aquarium));
         if ((Number(aq.plankton) || 0) < cost) {
             return { ok: false, code: 'no_food', plankton: Number(aq.plankton) || 0, cost, rarity: fish.rarity };
@@ -1146,7 +1165,8 @@ export function createAquariumTab(app) {
         if (state.demo) {
             const result = demoFeed(aquariumId);
             if (!result.ok) {
-                if (result.code === 'no_food') toast(`Нужно ${fmt(result.cost)} планктона, а сейчас ${fmt(result.plankton)}.`);
+                if (result.code === 'not_feedable') toast('Трофей не растёт: кормить его нельзя.');
+                else if (result.code === 'no_food') toast(`Нужно ${fmt(result.cost)} планктона, а сейчас ${fmt(result.plankton)}.`);
                 else toast('Эту рыбу не удалось покормить.');
                 return;
             }
@@ -1167,7 +1187,9 @@ export function createAquariumTab(app) {
             });
             if (error) throw error;
             if (!data || data.ok !== true) {
-                if (data && data.code === 'no_food') {
+                if (data && data.code === 'not_feedable') {
+                    toast('Трофей не растёт: кормить его нельзя.');
+                } else if (data && data.code === 'no_food') {
                     toast(`Нужно ${fmt(data.cost || FEED_BASE_COST)} планктона, а сейчас ${fmt(data.plankton)}.`);
                 } else if (data && data.code === 'not_found') {
                     toast('Рыбы уже нет в аквариуме.');

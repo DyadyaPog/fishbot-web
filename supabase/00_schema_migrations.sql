@@ -99,7 +99,9 @@ insert into public.migration_order (idx, filename) values
     (80, '80_aquarium_progression.sql'),
     (81, '81_aquarium_endgame.sql'),
     (82, '82_custom_twitch_provider.sql'),
-    (83, '83_twitch_relink.sql')
+    (83, '83_twitch_relink.sql'),
+    (84, '84_aquarium_trophy_type.sql'),
+    (85, '85_aquarium_trophy_feed.sql')
 on conflict (idx) do update set filename = excluded.filename;
 
 -- Шаги, которых больше нет: их содержимое перенесено в более поздние файлы

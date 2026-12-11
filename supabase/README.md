@@ -108,6 +108,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 81 | `81_aquarium_endgame.sql` | эндгейм-стоки жемчуга: счётчики `exchange_gold`/`exchange_day` в `aquarium_state` для обмена на золото с суточным лимитом; доп. места в аквариуме покупаются за жемчуг через `players.aquarium_extra_slots` (потолок 100 рыб); RPC `aquarium_aq_buy_slot`/`aquarium_aq_exchange` и обёртки `aquarium_cabinet_buy_slot`/`aquarium_cabinet_exchange` |
 | 82 | `82_custom_twitch_provider.sql` | вход через свой Twitch-провайдер `custom:twitch` без почты: `bot_caller_twitch` и `claim_profile` принимают и `twitch`, и `custom:twitch` (старые аккаунты работают) |
 | 83 | `83_twitch_relink.sql` | перенос привязки `accounts.auth_id` на новый вход, если у старого входа тот же Twitch ID от другого провайдера — убирает ошибку «Twitch ID уже привязан к другому аккаунту» после смены провайдера |
+| 84 | `84_aquarium_trophy_type.sql` | тип рыбы «трофей»: уникальная тайная рыба даёт свои 30 💎/ч без тип/стадии, общие бонусы аквариума действуют; вес всегда одинаковый |
+| 85 | `85_aquarium_trophy_feed.sql` | трофей нельзя кормить: `aquarium_aq_feed` возвращает `not_feedable`, планктон не тратится (бот и кабинет получают тот же отказ) |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -177,6 +179,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 81_aquarium_endgame.sql
 82_custom_twitch_provider.sql
 83_twitch_relink.sql
+84_aquarium_trophy_type.sql
+85_aquarium_trophy_feed.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен
