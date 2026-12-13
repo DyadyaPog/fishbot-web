@@ -1211,8 +1211,11 @@ function showImageFallback(img) {
     if (wrap) wrap.classList.add('img-error-wrap');
 }
 
-function initCollectionImages() {
-    const imgs = document.querySelectorAll('#collection-frames img.collection-img[data-src]');
+/* Грузит картинки списка из IndexedDB или сети и отдаёт их в data: URL
+   (CSP разрешает только 'self' и data:). Старый наблюдатель отключается:
+   после перерисовки списка элементы уже другие. */
+function initCachedImages(selector, observerKey) {
+    const imgs = document.querySelectorAll(selector);
     if (!imgs.length) return;
     const loadOne = (img) => {
         const url = img.getAttribute('data-src');
@@ -1246,7 +1249,7 @@ function initCollectionImages() {
         imgs.forEach(loadOne);
         return;
     }
-    if (window._collectionObserver) window._collectionObserver.disconnect();
+    if (window[observerKey]) window[observerKey].disconnect();
     const observer = new IntersectionObserver((entries) => {
         entries.forEach((entry) => {
             if (entry.isIntersecting) {
@@ -1255,8 +1258,16 @@ function initCollectionImages() {
             }
         });
     }, { rootMargin: '200px' });
-    window._collectionObserver = observer;
+    window[observerKey] = observer;
     imgs.forEach((img) => observer.observe(img));
+}
+
+function initCollectionImages() {
+    initCachedImages('#collection-frames img.collection-img[data-src]', '_collectionObserver');
+}
+
+function initInventoryImages() {
+    initCachedImages('#inventory-grid img.inv-icon-img[data-src]', '_inventoryObserver');
 }
 
 function initAquariumImages() {
@@ -1656,6 +1667,16 @@ function bind() {
     }
 
     document.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-action="open-collection-fish"]');
+        if (!button) return;
+        showTab('collection');
+        if (typeof app.focusFish === 'function') {
+            /* Карточки коллекции перерисованы в showTab: ищем рыбу после этого. */
+            requestAnimationFrame(() => app.focusFish(button.dataset.fishId, button.dataset.fishName, button.dataset.fishRarity));
+        }
+    });
+
+    document.addEventListener('click', (event) => {
         const button = event.target.closest('[data-action="sell"]');
         if (!button || button.disabled) return;
         sellItem(button.dataset.id);
@@ -1801,7 +1822,7 @@ function removeAquariumFish(...args) { return app.removeAquariumFish(...args); }
 
 /* Общий объект для вкладок: живые объекты состояния и все хелперы ядра. */
 const app = {};
-Object.assign(app, { CONFIG, CONTRACT, SUPABASE_URL, SUPABASE_ANON_KEY, HAS_SDK, SUPABASE_READY, TWITCH_BADGE_URL, BOT_LOGIN, client, STORAGE_KEY, ITEMS_CACHE_KEY, ITEMS_CACHE_AT_KEY, ITEMS_CACHE_TTL, MAX_CATCHES, AQUARIUM_LIMIT_DEFAULT, FEEDBACK_MIN_CHARS, FEEDBACK_MAX_CHARS, FEEDBACK_MIN_WORDS, IMAGES_VERSION, ITEM_KIND_TO_TYPE, uiType, redirectUrl, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, DEMO_FISH, ITEM_TYPES, DEMO_CHANNELS, state, TITLES, demoAquariumState, RARITY_PAGE_KEYS, SHOP_KIND_DETAILS, DEMO_SHOP, el, esc, plural, clone, currentChannel, currentInventory, loadItemsCatalog, clearItemsCache, itemMeta, toast, setStatus, rememberChannel, savedChannel, formatMoney, relativeTime, formatDateTime, formatTimeLeft, inventoryMetaText, mapInventoryRow, mapAquariumRow, loadPlayer, refundTimer, attachSellPrices, scheduleRefundRefresh, loadChannel, refreshAllData, refreshSellPrices, showTab, renderAuthOnly, renderChannels, selectChannel, renderChip, RARITY_ORDER, IMAGE_CACHE_VERSION_KEY, imageCacheClearPromise, ensureImageCacheVersion, DEMO_FISH_IMAGES, storageUrl, fishImageUrl, showImageFallback, initCollectionImages, initAquariumImages, loadAquariumBg, FISH_IMAGE_DB, FISH_IMAGE_STORE, openFishImageDB, getCachedImage, setCachedImage, renderAll, startDemo, toggleDemo, clearSupabaseSessionStorage, logout, handleLogin, startSession, bind });
+Object.assign(app, { CONFIG, CONTRACT, SUPABASE_URL, SUPABASE_ANON_KEY, HAS_SDK, SUPABASE_READY, TWITCH_BADGE_URL, BOT_LOGIN, client, STORAGE_KEY, ITEMS_CACHE_KEY, ITEMS_CACHE_AT_KEY, ITEMS_CACHE_TTL, MAX_CATCHES, AQUARIUM_LIMIT_DEFAULT, FEEDBACK_MIN_CHARS, FEEDBACK_MAX_CHARS, FEEDBACK_MIN_WORDS, IMAGES_VERSION, ITEM_KIND_TO_TYPE, uiType, redirectUrl, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, DEMO_FISH, ITEM_TYPES, DEMO_CHANNELS, state, TITLES, demoAquariumState, RARITY_PAGE_KEYS, SHOP_KIND_DETAILS, DEMO_SHOP, el, esc, plural, clone, currentChannel, currentInventory, loadItemsCatalog, clearItemsCache, itemMeta, toast, setStatus, rememberChannel, savedChannel, formatMoney, relativeTime, formatDateTime, formatTimeLeft, inventoryMetaText, mapInventoryRow, mapAquariumRow, loadPlayer, refundTimer, attachSellPrices, scheduleRefundRefresh, loadChannel, refreshAllData, refreshSellPrices, showTab, renderAuthOnly, renderChannels, selectChannel, renderChip, RARITY_ORDER, IMAGE_CACHE_VERSION_KEY, imageCacheClearPromise, ensureImageCacheVersion, DEMO_FISH_IMAGES, storageUrl, fishImageUrl, showImageFallback, initCollectionImages, initInventoryImages, initAquariumImages, loadAquariumBg, FISH_IMAGE_DB, FISH_IMAGE_STORE, openFishImageDB, getCachedImage, setCachedImage, renderAll, startDemo, toggleDemo, clearSupabaseSessionStorage, logout, handleLogin, startSession, bind });
 
 /* Вкладки получают app и складывают в него свои функции. */
 Object.assign(app, createBotTab(app));

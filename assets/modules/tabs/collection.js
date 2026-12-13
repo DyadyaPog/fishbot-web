@@ -232,7 +232,7 @@ export function createCollectionTab(app) {
                         const description = fish.description || '';
                         const desc = description ? `<div class="item-meta">${esc(description)}</div>` : '';
                         return `
-                            <div class="collection-card caught" style="--rarity-color:${rarityInfo.color}; border-left-color:${rarityInfo.color}">
+                            <div class="collection-card caught" data-fish-id="${esc(String(fish.id ?? ''))}" data-fish-name="${esc(String(fish.name || ''))}" data-fish-rarity="${esc(String(fish.rarity || ''))}" style="--rarity-color:${rarityInfo.color}; border-left-color:${rarityInfo.color}">
                                 <div class="collection-img-wrap">
                                     <img class="collection-img" data-src="${esc(url)}" alt="" loading="lazy" />
                                 </div>
@@ -285,5 +285,28 @@ export function createCollectionTab(app) {
     }
 
 
-    return { renderCollection };
+    /* Переход из инвентаря: прокручиваем к карточке рыбы и мигаем ею.
+       Ищем по id вида, затем по имени — в демо id инвентаря и коллекции
+       не совпадают. Возвращает false, если рыбы в коллекции нет. */
+    function focusFish(fishId, fishName, fishRarity) {
+        const cards = Array.from(document.querySelectorAll('#collection-frames .collection-card.caught'));
+        const id = String(fishId || '');
+        const name = String(fishName || '').toLowerCase();
+        const rarity = String(fishRarity || '').toLowerCase();
+        const card = cards.find((entry) => id && entry.dataset.fishId === id)
+            || cards.find((entry) => name && String(entry.dataset.fishName || '').toLowerCase() === name)
+            /* Демо: id инвентаря и коллекции разные — ищем по редкости. */
+            || cards.find((entry) => rarity && String(entry.dataset.fishRarity || '').toLowerCase() === rarity);
+        if (!card) return false;
+
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.remove('fish-flash');
+        /* Перезапуск анимации, если по этой же карточке нажали снова. */
+        void card.offsetWidth;
+        card.classList.add('fish-flash');
+        setTimeout(() => card.classList.remove('fish-flash'), 2400);
+        return true;
+    }
+
+    return { renderCollection, focusFish };
 }

@@ -115,6 +115,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 88 | `88_fish_details.sql` | вес, тип рыбы и `sprite_path` в `items` |
 | 89 | `89_fish_details_private.sql` | `items_public` больше не отдаёт цену, вес и тип рыбы: их получает только владелец улова через `my_caught_fish_stats` |
 | 90 | `90_fish_catalog_private.sql` | `items_public` больше не содержит рыб: имя, редкость и картинка приходят только для пойманных видов; `fish_species_total` отдаёт общее число видов, `fish_species_rarity_totals` — число по редкостям |
+| 91 | `91_hidden_player_unique.sql` | одна копия вида тайной рыбы на игрока: `fish_prepare` возвращает ещё `player_item_counts` (`{"iuy_tail": 1}`) — число по `inventory` и `aquarium` самого игрока; предел канала из шага 86 не меняется |
+| 92 | `92_hidden_player_guard.sql` | защита в базе: триггеры на `inventory` и `aquarium` не дают записать вторую копию тайной рыбы игроку (ошибка `23505`), даже в обход бота; перенос той же рыбы между таблицами разрешён по `origin_event_id` + `created_at`, стак тайной рыбы запрещён |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -191,6 +193,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 88_fish_details.sql
 89_fish_details_private.sql
 90_fish_catalog_private.sql
+91_hidden_player_unique.sql
+92_hidden_player_guard.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен

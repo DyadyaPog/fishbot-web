@@ -2,7 +2,7 @@
 // Модуль без сборки: получает общий app из core и возвращает свои функции.
 
 export function createInventoryTab(app) {
-    const { SUPABASE_READY, client, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, ITEM_TYPES, state, el, esc, plural, currentChannel, currentInventory, itemMeta, toast, formatMoney, mapInventoryRow, attachSellPrices } = app;
+    const { SUPABASE_READY, client, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, ITEM_TYPES, state, el, esc, plural, currentChannel, currentInventory, itemMeta, toast, formatMoney, mapInventoryRow, attachSellPrices, fishImageUrl, initInventoryImages } = app;
     const renderProfile = (...args) => app.renderProfile(...args);
 
     /* Активные баффы расходников. Данные — player_buffs, время считаем
@@ -423,6 +423,16 @@ export function createInventoryTab(app) {
         return chips.length ? `<div class="inv-effects">${chips.join('')}</div>` : '';
     }
 
+    /* Пойманная рыба: у неё есть картинка и карточка в коллекции.
+       Мусор и сокровища тоже лежат с item_type FISH, но их не трогаем. */
+    function isCaughtFish(item) {
+        if (item.item_type !== 'FISH') return false;
+        const kind = String(item.kind || '').toLowerCase();
+        if (kind) return kind === 'fish';
+        const rarity = String(item.rarity || '').toLowerCase();
+        return rarity !== 'trash' && rarity !== 'treasure';
+    }
+
     function renderItemCard(item) {
         const meta = ITEM_TYPES[item.item_type] || { label: item.item_type, icon: '❔', equippable: false };
         const rarity = RARITY[item.rarity] || RARITY.empty;
@@ -454,6 +464,17 @@ export function createInventoryTab(app) {
             : cleanseButton + sellButton;
         const uniqueBadge = item.is_unique ? '<div class="inv-unique">⭐ Уникальный</div>' : '';
 
+        /* Рыба: вместо эмодзи — маленькая картинка; если она не загрузится,
+           останется эмодзи под ней. */
+        const caughtFish = isCaughtFish(item);
+        const fishUrl = caughtFish ? fishImageUrl({ id: item.item_id || item.id }) : '';
+        const iconHtml = fishUrl
+            ? `<div class="inv-icon inv-icon-fish"><span class="inv-icon-emoji">${meta.icon}</span><img class="inv-icon-img" data-src="${esc(fishUrl)}" alt="" loading="lazy" /></div>`
+            : `<div class="inv-icon">${meta.icon}</div>`;
+        const collectionButton = caughtFish
+            ? `<button class="btn-admin" data-action="open-collection-fish" data-fish-id="${esc(String(item.item_id || ''))}" data-fish-name="${esc(String(item.name || ''))}" data-fish-rarity="${esc(String(item.rarity || ''))}" title="Открыть карточку этой рыбы в коллекции">В коллекции</button>`
+            : '';
+
         /* Цена — из RPC inventory_sell_prices, то есть ровно та, что выплатит sell_item. */
         const hasSellPrice = !isHidden && item.sell_price != null && Number.isFinite(Number(item.sell_price));
         const priceLabel = item.item_type === 'FISH' ? 'Цена' : 'Цена продажи';
@@ -469,7 +490,7 @@ export function createInventoryTab(app) {
                     return `
                 <div class="inv-item${item.is_equipped ? ' equipped' : ''}" style="--rarity-color:${rarity.color}; border-left-color:${rarity.color}">
                 <div class="inv-head">
-                                            <div class="inv-icon">${meta.icon}</div>
+                    ${iconHtml}
                     <div class="inv-title">
                         <div class="inv-name">${esc(item.name)}</div>
                         <div class="inv-rarity" style="color:${rarity.color}">${esc(RARITY_LABELS[item.rarity] || item.rarity)} · ${meta.label}</div>
@@ -489,6 +510,7 @@ export function createInventoryTab(app) {
                 <div class="inv-actions">
                     ${action}
                     ${secondary}
+                    ${collectionButton}
                 </div>
             </div>
         `;
@@ -518,6 +540,7 @@ export function createInventoryTab(app) {
         }
 
         grid.innerHTML = items.map(renderItemCard).join('');
+        initInventoryImages();
     }
 
     /* Массовая продажа повторяет !продать без аргументов: только рыба и
