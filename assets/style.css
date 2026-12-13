@@ -1504,8 +1504,11 @@ td { padding: 1rem 1.25rem; border-bottom: 1px solid var(--glass-border); font-s
         0 12px 30px -8px rgba(0, 0, 0, 0.45);
 }
 
+/* Иконка слева, счётчик справа, текст по центру карточки. Боковые
+   колонки одинаковой ширины, поэтому название стоит ровно по центру. */
 .inv-head {
-    display: flex;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
     align-items: center;
     gap: 0.6rem;
 }
@@ -1555,7 +1558,7 @@ td { padding: 1rem 1.25rem; border-bottom: 1px solid var(--glass-border); font-s
 
 .inv-title {
     min-width: 0;
-    flex: 1;
+    text-align: center;
 }
 
 .inv-name {
@@ -1579,6 +1582,7 @@ td { padding: 1rem 1.25rem; border-bottom: 1px solid var(--glass-border); font-s
     font-size: 0.8rem;
     font-weight: 600;
     align-self: flex-start;
+    text-align: right;
 }
 
 .inv-meta {
