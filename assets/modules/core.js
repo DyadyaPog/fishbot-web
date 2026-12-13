@@ -774,7 +774,7 @@ async function loadChannel(channelId) {
         toast('Не удалось загрузить справочник предметов');
     }
 
-    const [inventory, catches, chances, buffs, aquarium, capacity, aqStatus, fishStats, fishTotal] = await Promise.all([
+    const [inventory, catches, chances, buffs, aquarium, capacity, aqStatus, fishStats, fishTotal, fishRarities] = await Promise.all([
         /* Справочник items подгружается отдельно и кэшируется локально,
            поэтому здесь только данные игрока — без join и без дублирования
            метаданных. */
@@ -820,7 +820,9 @@ async function loadChannel(channelId) {
         /* Только пойманные рыбы: имя, редкость, картинка и описание. */
         client.rpc('my_caught_fish_stats', { p_channel_id: Number(channelId) }),
         /* Сколько всего видов: для закрытых карточек без имён и редкости. */
-        client.rpc('fish_species_total')
+        client.rpc('fish_species_total'),
+        /* Сколько видов в каждой редкости: только числа для группировки. */
+        client.rpc('fish_species_rarity_totals')
     ]);
 
     const error = inventory.error || catches.error;
@@ -841,8 +843,10 @@ async function loadChannel(channelId) {
     channel.caughtFish = new Map();
     channel.fishDetails = new Map();
     channel.fishTotal = 0;
+    channel.fishRarityTotals = new Map();
     channel.fishStatsError = false;
     channel.fishTotalError = false;
+    channel.fishRarityError = false;
     channel.fishError = null;
     state.fishMeta = new Map();
     if (fishStats.error) {
@@ -882,6 +886,16 @@ async function loadChannel(channelId) {
         channel.fishTotal = Number.isFinite(total) && total >= 0
             ? total
             : channel.fishDetails.size;
+    }
+    if (fishRarities.error) {
+        channel.fishRarityError = true;
+        channel.fishError = channel.fishError || shortError(fishRarities.error);
+        console.warn('fish_species_rarity_totals:', fishRarities.error.message);
+    } else {
+        channel.fishRarityTotals = new Map((fishRarities.data || []).map((row) => [
+            String(row.rarity || 'common').toLowerCase(),
+            Math.max(0, Number(row.species_count) || 0)
+        ]));
     }
     if (channel.fishError) {
         toast('Не удалось загрузить данные рыб. Обновите страницу.');

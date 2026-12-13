@@ -98,6 +98,27 @@ comment on function public.fish_species_total() is
 revoke all on function public.fish_species_total() from public, anon;
 grant execute on function public.fish_species_total() to authenticated;
 
+-- Число видов по редкостям: нужно, чтобы сгруппировать непойманных рыб.
+-- Отдаёт только счётчики, без имён, id и картинок.
+create or replace function public.fish_species_rarity_totals()
+returns table(rarity text, species_count integer)
+language sql
+security definer
+stable
+set search_path = public
+as $$
+    select i.rarity::text, count(*)::integer
+      from public.items i
+     where i.kind = 'fish'
+     group by i.rarity;
+$$;
+
+comment on function public.fish_species_rarity_totals() is
+    'Число видов рыб по редкостям; данные закрытых видов не отдаёт.';
+
+revoke all on function public.fish_species_rarity_totals() from public, anon;
+grant execute on function public.fish_species_rarity_totals() to authenticated;
+
 -- Старая функция отдавала только id, без счётчиков. Кабинет её больше не
 -- вызывает: удаляем, чтобы не осталось второго пути.
 drop function if exists public.my_caught_fish_ids(bigint);

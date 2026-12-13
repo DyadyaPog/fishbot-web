@@ -114,7 +114,7 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 87 | `87_trophy_midwater.sql` | тип трофея переименован: `trophy` → `trophy_midwater` (тайная или уникальная рыба). Тела функций — `rpc/aquarium_progression.sql`: 30 💎/ч, кормление запрещено, пятый тип не считается обычным |
 | 88 | `88_fish_details.sql` | вес, тип рыбы и `sprite_path` в `items` |
 | 89 | `89_fish_details_private.sql` | `items_public` больше не отдаёт цену, вес и тип рыбы: их получает только владелец улова через `my_caught_fish_stats` |
-| 90 | `90_fish_catalog_private.sql` | `items_public` больше не содержит рыб: имя, редкость и картинка приходят только для пойманных видов; `fish_species_total` отдаёт общее число видов |
+| 90 | `90_fish_catalog_private.sql` | `items_public` больше не содержит рыб: имя, редкость и картинка приходят только для пойманных видов; `fish_species_total` отдаёт общее число видов, `fish_species_rarity_totals` — число по редкостям |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 

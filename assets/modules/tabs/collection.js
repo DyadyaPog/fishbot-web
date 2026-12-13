@@ -115,6 +115,57 @@ export function createCollectionTab(app) {
         return rows.length ? `<div class="collection-details">${rows.join('')}</div>` : '';
     }
 
+    /* Закрытые виды: API отдаёт только число по редкостям. */
+    function lockedGroupsHtml(channel, groups, lockedCount) {
+        if (lockedCount <= 0) return '';
+
+        const totals = channel && channel.fishRarityTotals instanceof Map
+            ? channel.fishRarityTotals
+            : null;
+        const ordered = [];
+        let remaining = lockedCount;
+
+        if (totals && totals.size) {
+            RARITY_ORDER.forEach((rarityKey) => {
+                if (remaining <= 0 || !totals.has(rarityKey)) return;
+                const total = Math.max(0, Number(totals.get(rarityKey)) || 0);
+                const caughtHere = (groups.get(rarityKey) || []).length;
+                const uncaught = Math.min(remaining, Math.max(0, total - caughtHere));
+                if (uncaught > 0) {
+                    ordered.push({ rarityKey, count: uncaught });
+                    remaining -= uncaught;
+                }
+            });
+        }
+
+        /* Редкость без счётчика или неизвестная: показываем остаток без подписи. */
+        if (remaining > 0) ordered.push({ rarityKey: null, count: remaining });
+
+        return ordered.map(({ rarityKey, count }) => {
+            const info = rarityKey ? (RARITY[rarityKey] || RARITY.common) : null;
+            const label = rarityKey ? (RARITY_LABELS[rarityKey] || rarityKey) : 'Другие';
+            const color = info ? info.color : 'var(--text-dim)';
+            const cards = Array.from({ length: count }, () => `
+                <div class="collection-card locked" style="--rarity-color:${color}; border-left-color:${color}">
+                    <div class="collection-img-wrap silhouette">
+                        <span class="collection-q">????</span>
+                    </div>
+                    <div class="collection-name">????</div>
+                </div>
+            `).join('');
+
+            return `
+                <div class="collection-locked-group">
+                    <div class="collection-locked-head">
+                        <span class="collection-locked-title" style="color:${color}">${esc(label)}</span>
+                        <span class="collection-frame-count">${count}</span>
+                    </div>
+                    <div class="collection-grid">${cards}</div>
+                </div>
+            `;
+        }).join('');
+    }
+
     function renderCollection() {
         ensureImageCacheVersion().catch(() => {});
         const framesContainer = el('collection-frames');
@@ -215,22 +266,16 @@ export function createCollectionTab(app) {
                 `;
             }).join('');
 
-        /* Закрытые карточки без редкости и подписей: API не отдаёт их данных. */
-        const lockedHtml = lockedCount > 0
+        /* Закрытые виды: карточки без имён и картинок, но по редкостям. */
+        const lockedGroups = lockedGroupsHtml(channel, groups, lockedCount);
+        const lockedHtml = lockedGroups
             ? `
                 <div class="collection-frame">
                     <div class="collection-frame-header">
                         <span class="collection-frame-title">Не поймано</span>
                         <span class="collection-frame-count">${lockedCount}</span>
                     </div>
-                    <div class="collection-grid">${Array.from({ length: lockedCount }, () => `
-                        <div class="collection-card locked">
-                            <div class="collection-img-wrap silhouette">
-                                <span class="collection-q">????</span>
-                            </div>
-                            <div class="collection-name">????</div>
-                        </div>
-                    `).join('')}</div>
+                    ${lockedGroups}
                 </div>
             `
             : '';

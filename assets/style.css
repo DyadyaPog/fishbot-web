@@ -2335,6 +2335,28 @@ body.auth-pending #page-title { visibility: hidden; }
     color: var(--text-muted);
 }
 
+.collection-locked-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.collection-locked-group + .collection-locked-group {
+    margin-top: 1rem;
+}
+
+.collection-locked-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.collection-locked-title {
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
 .collection-card .item-meta {
     overflow-wrap: anywhere;
     word-break: break-word;

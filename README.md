@@ -18,7 +18,7 @@ Twitch: зритель видит свой баланс, уровень и ул�
 | Экипировка | Слоты удочки, лески, крючка и наживки — надеть и снять можно прямо на сайте | RPC `equip_item` / `unequip_item` |
 | Магазин | Витрина снаряжения по шести страницам редкости | RPC `shop_items` |
 | Артефакты | Отдельный магазин артефактов: страницы по редкости, диапазоны статов, метка занятого типа; покупка, пока бот открыл окно | RPC `shop_items`, `buy_artifact` |
-| Коллекция | Пойманные когда-либо рыбы канала: прогресс по видам, число уловов, звёзды, вес, цена и тип рыбы | RPC `my_caught_fish_stats` (только пойманные виды), `fish_species_total` для числа закрытых карточек |
+| Коллекция | Пойманные когда-либо рыбы канала: прогресс по видам, число уловов, звёзды, вес, цена и тип рыбы | RPC `my_caught_fish_stats` (только пойманные виды), `fish_species_total` для числа закрытых карточек и `fish_species_rarity_totals` для разбивки по редкостям |
 | Аквариум | Рыбы на сцене и в списке, кормление, размеры, типы рыб (включая трофей — уникальную тайную рыбу), планктон, жемчуг и улучшения | `aquarium`, RPC `aquarium_capacity`, `aquarium_cabinet_status` / `aquarium_cabinet_feed` / `aquarium_cabinet_upgrade` (шаг 80) |
 | Отзыв | Форма отзыва о канале только для вошедших игроков | RPC `submit_player_feedback` |
 | Бот на канале | Стример подключает бота к своему каналу и отключает его — без правки `.env` и без перезапуска бота; статус значка чат-бота | `my_bot_channel`, `request_bot_channel` / `disable_bot_channel`, RPC `bot_heartbeat` |
@@ -123,7 +123,7 @@ fishBot-web/
 - RPC, которые вызывает кабинет: `claim_profile`, `shop_items`, `buy_item`,
   `buy_artifact`, `inventory_sell_prices`, `sell_item`, `cleanse_artifact`,
   `equip_item`, `unequip_item`, `request_chances_refresh`, `my_caught_fish_stats`,
-  `fish_species_total`, `my_bot_channel`, `request_bot_channel`, `disable_bot_channel`,
+  `fish_species_total`, `fish_species_rarity_totals`, `my_bot_channel`, `request_bot_channel`, `disable_bot_channel`,
   `submit_player_feedback`, `bot_heartbeat`.
 - Схема и наполнение — SQL-скрипты в `supabase/`, порядок и описание шагов —
   `supabase/README.md`. Скрипта переноса из SQLite больше нет: база создаётся
