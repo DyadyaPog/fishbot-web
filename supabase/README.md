@@ -112,6 +112,9 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 85 | `85_aquarium_trophy_feed.sql` | трофей нельзя кормить: `aquarium_aq_feed` возвращает `not_feedable`, планктон не тратится (бот и кабинет получают тот же отказ) |
 | 86 | `86_hidden_limits.sql` | предел копий тайной рыбы на канале: `fish_prepare` получает список тайных id и возвращает `item_counts` (`{"iuy_tail": 3}`) — число по `inventory` и `aquarium` одним чтением; `unique: true` у рыбы по-прежнему даёт одну копию |
 | 87 | `87_trophy_midwater.sql` | тип трофея переименован: `trophy` → `trophy_midwater` (тайная или уникальная рыба). Тела функций — `rpc/aquarium_progression.sql`: 30 💎/ч, кормление запрещено, пятый тип не считается обычным |
+| 88 | `88_fish_details.sql` | вес, тип рыбы и `sprite_path` в `items` |
+| 89 | `89_fish_details_private.sql` | `items_public` больше не отдаёт цену, вес и тип рыбы: их получает только владелец улова через `my_caught_fish_stats` |
+| 90 | `90_fish_catalog_private.sql` | `items_public` больше не содержит рыб: имя, редкость и картинка приходят только для пойманных видов; `fish_species_total` отдаёт общее число видов |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -185,6 +188,9 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 85_aquarium_trophy_feed.sql
 86_hidden_limits.sql
 87_trophy_midwater.sql
+88_fish_details.sql
+89_fish_details_private.sql
+90_fish_catalog_private.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен

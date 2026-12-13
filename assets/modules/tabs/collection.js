@@ -1,8 +1,119 @@
 // Вкладка «Коллекция»: разметка, действия и обработчики.
 // Модуль без сборки: получает общий app из core и возвращает свои функции.
 
+/* Русские подписи типов — общий список с аквариумом. */
+const MODULE_VERSION = new URL(import.meta.url).search;
+const { FISH_TYPE_LABELS } = await import(`../aquarium-types.js${MODULE_VERSION}`);
+
+/* Звёзды вида: сколько раз рыбу поймали. */
+const STAR_THRESHOLDS = [1, 5, 15, 40, 100];
+
+function positiveNumber(...values) {
+    for (const value of values) {
+        const number = Number(value);
+        if (Number.isFinite(number) && number > 0) return number;
+    }
+    return 0;
+}
+
+function formatWeight(grams) {
+    const value = Number(grams) || 0;
+    if (value <= 0) return '';
+    if (value < 1000) return `${Math.round(value)} г`;
+    const kg = value / 1000;
+    const rounded = kg >= 100 ? Math.round(kg) : Math.round(kg * 10) / 10;
+    return `${rounded.toLocaleString('ru-RU')} кг`;
+}
+
+function formatMoney(value) {
+    return Number(value || 0).toLocaleString('ru-RU');
+}
+
+function catchStars(count) {
+    let stars = 0;
+    STAR_THRESHOLDS.forEach((need, index) => {
+        if (count >= need) stars = index + 1;
+    });
+    return stars;
+}
+
+/* Поля карточки: демо-рыба несёт их сама, настоящая — из my_caught_fish_stats. */
+function fishFields(fish) {
+    return {
+        minWeight: positiveNumber(fish.minWeight, fish.min_weight),
+        maxWeight: positiveNumber(fish.maxWeight, fish.max_weight),
+        minPrice: positiveNumber(fish.minPrice, fish.min_price),
+        maxPrice: positiveNumber(fish.maxPrice, fish.max_price),
+        price: positiveNumber(fish.price),
+        fishType: String(fish.fishType || fish.fish_type || '')
+    };
+}
+
 export function createCollectionTab(app) {
     const { RARITY, RARITY_LABELS, DEMO_FISH, state, el, esc, currentChannel, RARITY_ORDER, ensureImageCacheVersion, fishImageUrl, initCollectionImages } = app;
+
+    /* Счётчики уловов: карта id → число уловов. */
+    function caughtCountsOf(channel) {
+        return channel && channel.caughtFish instanceof Map ? channel.caughtFish : new Map();
+    }
+
+    /* Вес, цена и тип — только для пойманных видов, из ответа RPC. */
+    function caughtDetailsOf(channel) {
+        return channel && channel.fishDetails instanceof Map ? channel.fishDetails : new Map();
+    }
+
+    function starsHtml(count) {
+        const stars = catchStars(count);
+        return `
+            <div class="collection-stars" title="Поймано: ${count}. Звёзд: ${stars} из 5" aria-label="Поймано: ${count}, звёзд: ${stars} из 5">
+                <span class="collection-stars-on">${'★'.repeat(stars)}</span><span class="collection-stars-off">${'☆'.repeat(5 - stars)}</span>
+            </div>
+        `;
+    }
+
+    function detailRow(label, value) {
+        if (!value) return '';
+        return `
+            <div class="collection-detail">
+                <span class="collection-detail-label">${label}</span>
+                <span class="collection-detail-value">${value}</span>
+            </div>
+        `;
+    }
+
+    function detailsHtml(fish) {
+        const fields = fishFields(fish);
+        const rows = [];
+
+        if (fields.fishType) {
+            const label = FISH_TYPE_LABELS[fields.fishType] || fields.fishType;
+            rows.push(detailRow('Тип', esc(label)));
+        }
+
+        const minWeight = formatWeight(fields.minWeight);
+        const maxWeight = formatWeight(fields.maxWeight);
+        if (maxWeight) {
+            const range = minWeight && minWeight !== maxWeight
+                ? `${minWeight} – ${maxWeight}`
+                : maxWeight;
+            rows.push(detailRow('Вес', esc(range)));
+        }
+
+        /* В демо есть диапазон, из базы приходит одна каталожная цена. */
+        let price = '';
+        if (fields.minPrice > 0 && fields.maxPrice > 0) {
+            price = fields.minPrice === fields.maxPrice
+                ? `${formatMoney(fields.minPrice)} 💰`
+                : `${formatMoney(fields.minPrice)}–${formatMoney(fields.maxPrice)} 💰`;
+        } else if (fields.maxPrice > 0) {
+            price = `${formatMoney(fields.maxPrice)} 💰`;
+        } else if (fields.price > 0) {
+            price = `${formatMoney(fields.price)} 💰`;
+        }
+        if (price) rows.push(detailRow('Цена', esc(price)));
+
+        return rows.length ? `<div class="collection-details">${rows.join('')}</div>` : '';
+    }
 
     function renderCollection() {
         ensureImageCacheVersion().catch(() => {});
@@ -11,16 +122,29 @@ export function createCollectionTab(app) {
         if (!framesContainer) return;
 
         const channel = currentChannel();
-        const caught = (channel && channel.caughtFish) ? channel.caughtFish : new Set();
+        const caught = caughtCountsOf(channel);
+        const details = caughtDetailsOf(channel);
 
-        // Список рыб: из каталога (kind fish) или демо-набор.
+        /* Без списка пойманных видов нельзя показать коллекцию: иначе имена
+           рыб пришлось бы заменить их id или показать все виды закрытыми. */
+        if (!state.demo && channel && channel.fishStatsError) {
+            if (progress) progress.textContent = '—';
+            framesContainer.innerHTML = '<div class="empty-state">Не удалось загрузить коллекцию. Обновите страницу.</div>';
+            return;
+        }
+
+        /* В демо все виды известны. В кабинете — только пойманные: закрытые
+           виды приходят числом, без имён, редкости и картинок. */
         let fishList = [];
+        let total = 0;
+        let lockedCount = 0;
         if (state.demo) {
             fishList = DEMO_FISH || [];
+            total = fishList.length;
         } else {
-            fishList = [...state.itemsCatalog.entries()]
-                .filter(([, v]) => String(v.kind || '').toLowerCase() === 'fish')
-                .map(([id, v]) => ({ id: String(id), ...v }));
+            fishList = [...details.values()];
+            total = Math.max(0, Number(channel && channel.fishTotal) || fishList.length);
+            lockedCount = Math.max(0, total - fishList.length);
         }
 
         // Группировка по редкости.
@@ -32,9 +156,15 @@ export function createCollectionTab(app) {
             groups.get(r).push(fish);
         });
 
-        const total = fishList.length;
-        const caughtCount = fishList.filter((f) => caught.has(String(f.id))).length;
-        if (progress) progress.textContent = `${caughtCount} / ${total} поймано`;
+        const caughtCount = state.demo
+            ? fishList.filter((f) => caught.has(String(f.id))).length
+            : fishList.length;
+        const totalKnown = state.demo || !(channel && channel.fishTotalError);
+        if (progress) {
+            progress.textContent = totalKnown
+                ? `${caughtCount} / ${total} поймано`
+                : `${caughtCount} поймано`;
+        }
 
         const framesHtml = RARITY_ORDER
             .filter((r) => (groups.get(r) || []).length > 0)
@@ -44,17 +174,24 @@ export function createCollectionTab(app) {
                 const rarityInfo = RARITY[rarityKey] || RARITY.common;
                 const label = RARITY_LABELS[rarityKey] || rarityKey;
                 const cards = items.map((fish) => {
-                    const isCaught = caught.has(String(fish.id));
+                    const count = Math.max(0, Number(caught.get(String(fish.id))) || 0);
+                    const isCaught = count > 0;
                     if (isCaught) {
                         const url = fishImageUrl(fish);
-                        const desc = fish.description ? `<div class="item-meta">${esc(fish.description)}</div>` : '';
+                        const description = fish.description || '';
+                        const desc = description ? `<div class="item-meta">${esc(description)}</div>` : '';
                         return `
                             <div class="collection-card caught" style="--rarity-color:${rarityInfo.color}; border-left-color:${rarityInfo.color}">
                                 <div class="collection-img-wrap">
                                     <img class="collection-img" data-src="${esc(url)}" alt="" loading="lazy" />
                                 </div>
-                                <div class="collection-name">${esc(fish.name || fish.id)}</div>
+                                <div class="collection-card-head">
+                                    <div class="collection-name">${esc(fish.name || 'Название недоступно')}</div>
+                                    ${starsHtml(count)}
+                                </div>
                                 ${desc}
+                                <div class="collection-count">Поймано: <strong>${count}</strong></div>
+                                ${detailsHtml(fish)}
                             </div>
                         `;
                     }
@@ -78,7 +215,27 @@ export function createCollectionTab(app) {
                 `;
             }).join('');
 
-        framesContainer.innerHTML = framesHtml || '<div class="empty-state">Коллекция пуста</div>';
+        /* Закрытые карточки без редкости и подписей: API не отдаёт их данных. */
+        const lockedHtml = lockedCount > 0
+            ? `
+                <div class="collection-frame">
+                    <div class="collection-frame-header">
+                        <span class="collection-frame-title">Не поймано</span>
+                        <span class="collection-frame-count">${lockedCount}</span>
+                    </div>
+                    <div class="collection-grid">${Array.from({ length: lockedCount }, () => `
+                        <div class="collection-card locked">
+                            <div class="collection-img-wrap silhouette">
+                                <span class="collection-q">????</span>
+                            </div>
+                            <div class="collection-name">????</div>
+                        </div>
+                    `).join('')}</div>
+                </div>
+            `
+            : '';
+
+        framesContainer.innerHTML = framesHtml + lockedHtml || '<div class="empty-state">Коллекция пуста</div>';
         initCollectionImages();
     }
 

@@ -18,7 +18,7 @@ Twitch: зритель видит свой баланс, уровень и ул�
 | Экипировка | Слоты удочки, лески, крючка и наживки — надеть и снять можно прямо на сайте | RPC `equip_item` / `unequip_item` |
 | Магазин | Витрина снаряжения по шести страницам редкости | RPC `shop_items` |
 | Артефакты | Отдельный магазин артефактов: страницы по редкости, диапазоны статов, метка занятого типа; покупка, пока бот открыл окно | RPC `shop_items`, `buy_artifact` |
-| Коллекция | Пойманные когда-либо рыбы канала: прогресс по видам и картинки | RPC `my_caught_fish_ids`, `items_public.image_path` |
+| Коллекция | Пойманные когда-либо рыбы канала: прогресс по видам, число уловов, звёзды, вес, цена и тип рыбы | RPC `my_caught_fish_stats` (только пойманные виды), `fish_species_total` для числа закрытых карточек |
 | Аквариум | Рыбы на сцене и в списке, кормление, размеры, типы рыб (включая трофей — уникальную тайную рыбу), планктон, жемчуг и улучшения | `aquarium`, RPC `aquarium_capacity`, `aquarium_cabinet_status` / `aquarium_cabinet_feed` / `aquarium_cabinet_upgrade` (шаг 80) |
 | Отзыв | Форма отзыва о канале только для вошедших игроков | RPC `submit_player_feedback` |
 | Бот на канале | Стример подключает бота к своему каналу и отключает его — без правки `.env` и без перезапуска бота; статус значка чат-бота | `my_bot_channel`, `request_bot_channel` / `disable_bot_channel`, RPC `bot_heartbeat` |
@@ -34,6 +34,10 @@ Twitch: зритель видит свой баланс, уровень и ул�
 - ES-модули браузер не загружает через `file://`, поэтому локально страницу
   открывайте через любой статический сервер: `python -m http.server 8000`
   (на хостинге это обычные файлы, никакой сборки не нужно).
+- Версия модулей берётся из `?v=` у `assets/app.js` в `index.html` и переходит
+  во все импорты. После правки любого файла в `assets/modules/` поднимите это
+  число: браузер скачает весь граф заново и не смешает старые и новые файлы.
+  Если смешение всё же случится, `app.js` один раз повторит загрузку с новым ключом.
 - `@supabase/supabase-js` версии 2.119.0 подключён с CDN с зафиксированным
   `integrity`; при обновлении версии пересчитайте хеш.
 - `Phaser 3.90` лежит своим файлом: `assets/vendor/phaser.min.js`. Сцена не
@@ -111,14 +115,15 @@ fishBot-web/
 - Таблицы `channels`, `accounts`, `players`, `inventory`, `catches`, `events`,
   `shop_state`, `player_buffs` (активные баффы) и `player_feedback` (отзывы);
   справочник `items` закрыт для клиентов — кабинет читает вьюху `items_public`
-  с витринными колонками, `artifact_catalog` доступен только функциям; views
+  без рыб; данные пойманных рыб приходят из `my_caught_fish_stats`,
+  `artifact_catalog` доступен только функциям; views
   `my_channels` (каналы игрока). Строки
   привязаны к каналу, поэтому один игрок может иметь разные балансы, уровни и инвентари
   на разных каналах.
 - RPC, которые вызывает кабинет: `claim_profile`, `shop_items`, `buy_item`,
   `buy_artifact`, `inventory_sell_prices`, `sell_item`, `cleanse_artifact`,
-  `equip_item`, `unequip_item`, `request_chances_refresh`, `my_caught_fish_ids`,
-  `my_bot_channel`, `request_bot_channel`, `disable_bot_channel`,
+  `equip_item`, `unequip_item`, `request_chances_refresh`, `my_caught_fish_stats`,
+  `fish_species_total`, `my_bot_channel`, `request_bot_channel`, `disable_bot_channel`,
   `submit_player_feedback`, `bot_heartbeat`.
 - Схема и наполнение — SQL-скрипты в `supabase/`, порядок и описание шагов —
   `supabase/README.md`. Скрипта переноса из SQLite больше нет: база создаётся
@@ -160,7 +165,7 @@ fishBot-web/
     адрес подменяется на Site URL.
 - При первом входе `claim_profile()` связывает Twitch ID с `auth.users.id`; дальше
   страница читает `my_channels`, `inventory`, `catches`, `player_buffs` под RLS;
-  коллекция рыб — по истории уловов через `my_caught_fish_ids`.
+  коллекция рыб — по истории уловов через `my_caught_fish_stats`.
 - RLS: игрок читает только свои строки; операции записи идут через RPC с проверкой
   владельца (`equip_item`, `sell_item`, `buy_item`, `cleanse_artifact`).
 - `shop_state` виден только по своим каналам: чужое окно магазина не отдаётся.
@@ -172,8 +177,9 @@ fishBot-web/
 `aquarium` (фон `aquarium_bg.webp`). Локальная папка `assets/fish-images/` удалена
 и больше не используется — не восстанавливайте её.
 
-- Имя файла совпадает с id предмета; путь приходит из `items_public.image_path`
-  (и `sprite_path`). Относительный путь вида `assets/fish-images/…` трансформируется
+- Имя файла совпадает с id предмета; у не-рыбы путь приходит из
+  `items_public.image_path`, у рыбы — из `my_caught_fish_stats` (и `sprite_path`).
+  Относительный путь вида `assets/fish-images/…` трансформируется
   в storage-URL **в коде** (`storageUrl` в `assets/modules/core.js`, `toStorageUrl` в
   `assets/aquarium/main.js`), база данных при этом не меняется.
 - Браузер кэширует **все** картинки (рыбы коллекции, миниатюры аквариума, спрайты,
@@ -221,9 +227,12 @@ python -m http.server 4173
 | `node scripts/check-docs.mjs [--help]` | Проверяет, что раздел «Скрипты» перечисляет все `scripts/*.mjs`, а таблица миграций — все SQL-файлы в правильном порядке. Код 1 при расхождении. | Ничего |
 | `node scripts/check-contract.mjs [--help]` | Проверяет контракт без браузера и базы: каждый `rpc('x')`/`.from('y')` из `assets/app.js` и `assets/modules/**` есть в `supabase/*.sql`, все SQL-файлы перечислены в `supabase/README.md`, в `config.js` числовой `schemaVersion`, `assets/contract.js` на месте и (по заголовку) не правился руками. Код 1 при ошибке. | Ничего |
 | `node scripts/migrate.mjs --status` | Показывает, сколько шагов применено и сколько ждёт (без списка имён; предупреждает о файлах из `migration_order`, которых нет на диске). Берёт `DATABASE_URL` из окружения или `.env` (бота либо кабинета). | Выполняет `00_schema_migrations.sql`: создаёт/обновляет таблицы учёта и функции, отмечает шаг 00 |
-| `node scripts/migrate.mjs --dry` | Печатает имена ожидающих шагов, а если они есть — и `rpc/*.sql`, которые будут применены. | Выполняет `00_schema_migrations.sql` (как `--status`); сами шаги и RPC не применяет |
-| `node scripts/migrate.mjs [--help]` | Применяет неприменённые шаги `NN_*.sql` по порядку; если они были, затем перечитывает `supabase/rpc/*.sql`. При нуле ожидающих шагов выходит сразу после `00_schema_migrations.sql` и RPC не трогает. | **Пишет в БД** |
+| `node scripts/migrate.mjs --dry` | Печатает имена ожидающих шагов и `rpc/*.sql`, которые будут применены. | Выполняет `00_schema_migrations.sql` (как `--status`); сами шаги и RPC не применяет |
+| `node scripts/migrate.mjs [--help]` | Применяет неприменённые шаги `NN_*.sql` по порядку и всегда перечитывает `supabase/rpc/*.sql`, даже если новых шагов нет. | **Пишет в БД** |
 | `node scripts/optimize-images.mjs` | Пересобирает `.webp` из `assets/fish-images-full/` в `assets/fish-images/` (нужен `sharp`: `npm install sharp`); другие расширения пропускает. | Создаёт/перезаписывает файлы картинок |
+
+Если таблицы схемы принадлежат `supabase_admin` (локальный Supabase), `migrate.mjs`
+сам пробует войти под этой ролью с тем же паролем пулера. Ручной `SET ROLE` не нужен.
 
 Если в рабочей копии есть `package.json` (он в `.gitignore`), доступны короткие
 алиасы: `npm run check` (синтаксис `app.js`/`help.js`/`version.js`/`config.js` +

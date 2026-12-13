@@ -1,7 +1,7 @@
 // Применяет SQL-шаги из supabase/ к базе бота одной командой.
 //
 //   npm run db:status   — что применено, что ждёт
-//   npm run db:migrate  — применить неприменённые шаги по порядку
+//   npm run db:migrate  — применить неприменённые шаги и перечитать rpc/
 //   npm run db:migrate -- --dry
 //
 // База берётся из DATABASE_URL: сначала из окружения, затем из тех же .env,
@@ -19,6 +19,8 @@ const ROOT = path.resolve(__dirname, '..');
 const SUPABASE = path.join(ROOT, 'supabase');
 const MIGRATION_BASE = '00_schema_migrations.sql';
 const RESET_FILE = '00_reset_db.sql';
+/* Служебные файлы: шаг 0, сброс базы и backfill отметок. Это не шаги схемы. */
+const SERVICE_FILES = new Set([MIGRATION_BASE, RESET_FILE, '00b_backfill_migrations.sql']);
 
 const args = new Set(process.argv.slice(2));
 const dryRun = args.has('--dry');
@@ -60,7 +62,7 @@ if (!databaseUrl) {
 const isLocal = /(?:^|@)(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/.test(databaseUrl);
 const isPooler = /:6543(?:\/|$|\?)/.test(databaseUrl);
 
-const sql = postgres(databaseUrl, {
+const connectionOptions = {
     max: 1,
     idle_timeout: 5,
     connect_timeout: 15,
@@ -69,17 +71,68 @@ const sql = postgres(databaseUrl, {
     prepare: false,
     ssl: isLocal ? false : 'require',
     onnotice: () => {}
-});
+};
+
+let sql = postgres(databaseUrl, connectionOptions);
+
+/** Тот же адрес, но другой ролью: пароль и тенант пулера сохраняются. */
+function connectionAsRole(role) {
+    const parsed = new URL(databaseUrl);
+    const current = decodeURIComponent(parsed.username);
+    const dot = current.indexOf('.');
+    parsed.username = dot >= 0 ? `${role}${current.slice(dot)}` : role;
+    return postgres(parsed.toString(), connectionOptions);
+}
+
+/**
+ * Supabase может создать схему под supabase_admin. Тогда DDL под postgres
+ * падает с «must be owner». Если владелец схемы — другая роль и пароль
+ * пулера тот же (локальный Supabase), переключаемся на неё сами.
+ */
+async function useSchemaOwner() {
+    try {
+        const [{ current_user: currentUser }] = await sql`select current_user`;
+        const owners = await sql`
+            select distinct pg_get_userbyid(c.relowner) as owner
+              from pg_class c
+             where c.oid in (
+                 to_regclass('public.schema_migrations'),
+                 to_regclass('public.migration_order'),
+                 to_regclass('public.items')
+             )
+        `;
+        const owner = owners
+            .map((row) => String(row.owner))
+            .find((name) => name && name !== currentUser);
+        if (!owner) return;
+
+        const ownerSql = connectionAsRole(owner);
+        try {
+            await ownerSql`select 1`;
+            await sql.end({ timeout: 5 });
+            sql = ownerSql;
+            console.log(`[db] схема принадлежит роли ${owner}: миграции идут под ней`);
+        } catch (error) {
+            await ownerSql.end({ timeout: 5 }).catch(() => {});
+            console.warn(`[db] не удалось войти под владельцем схемы ${owner}: ${error.message}`);
+            console.warn('[db] миграции продолжат под текущей ролью, DDL может упасть');
+        }
+    } catch (error) {
+        // На пустой базе таблиц ещё нет — создавать их может текущая роль.
+    }
+}
 
 /** Файлы supabase/*.sql, кроме служебных. */
 function migrationFiles() {
     return fs.readdirSync(SUPABASE)
         .filter((file) => file.endsWith('.sql'))
-        .filter((file) => file !== MIGRATION_BASE && file !== RESET_FILE)
+        .filter((file) => !SERVICE_FILES.has(file))
         .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 }
 
 async function main() {
+    await useSchemaOwner();
+
     // Повторяемый шаг 0: обновляет migration_order до текущего списка.
     await sql.unsafe(fs.readFileSync(path.join(SUPABASE, MIGRATION_BASE), 'utf8'));
 
@@ -101,15 +154,20 @@ async function main() {
         .filter((file) => file !== MIGRATION_BASE && !applied.has(file))
         .filter((file) => fs.existsSync(path.join(SUPABASE, file)));
 
+    /* Старые применённые файлы удаляют из репозитория: это не проблема. */
     const missingOnDisk = order
         .map((row) => row.filename)
+        .filter((file) => !applied.has(file))
         .filter((file) => !fs.existsSync(path.join(SUPABASE, file)));
     if (missingOnDisk.length) {
         console.warn('[db] в migration_order есть файлы, которых нет на диске: ' + missingOnDisk.join(', '));
     }
 
     console.log(`[db] применено шагов: ${applied.size}, ждёт: ${pending.length}`);
-    if (statusOnly || pending.length === 0) return;
+    if (statusOnly) return;
+    if (pending.length === 0) {
+        console.log('[db] новых шагов нет: перечитываю функции из rpc/');
+    }
 
     for (const file of pending) {
         if (dryRun) {
@@ -126,7 +184,8 @@ async function main() {
         }
     }
 
-    // Тела функций из supabase/rpc/ перечитываются каждый раз: create or replace.
+    // Тела функций из supabase/rpc/ перечитываются при каждом запуске, даже без
+    // новых шагов: иначе правка RPC не доедет до базы без фиктивной миграции.
     const rpcDir = path.join(SUPABASE, 'rpc');
     if (fs.existsSync(rpcDir)) {
         const rpcFiles = fs.readdirSync(rpcDir).filter((file) => file.endsWith('.sql')).sort();

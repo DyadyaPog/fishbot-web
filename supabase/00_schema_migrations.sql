@@ -34,10 +34,10 @@ create table if not exists public.migration_order (
 comment on table public.migration_order is
     'Порядок SQL-шагов по имени файла: по нему проверяется, не отстал ли файл.';
 
--- Набор шагов для чистой базы: 42 файла. Номера idx сохранили исходные
+-- Набор шагов для чистой базы: 45 файлов. Номера idx сохранили исходные
 -- значения, поэтому в списке есть пропуски — это шаги, которые целиком
 -- переписаны более поздними и удалены (см. delete ниже). Следующий новый шаг
--- берёт idx 88.
+-- берёт idx 91.
 insert into public.migration_order (idx, filename) values
     (1,  '01_items.sql'),
     (2,  '02_items_seed.sql'),
@@ -103,7 +103,10 @@ insert into public.migration_order (idx, filename) values
     (84, '84_aquarium_trophy_type.sql'),
     (85, '85_aquarium_trophy_feed.sql'),
     (86, '86_hidden_limits.sql'),
-    (87, '87_trophy_midwater.sql')
+    (87, '87_trophy_midwater.sql'),
+    (88, '88_fish_details.sql'),
+    (89, '89_fish_details_private.sql'),
+    (90, '90_fish_catalog_private.sql')
 on conflict (idx) do update set filename = excluded.filename;
 
 -- Шаги, которых больше нет: их содержимое перенесено в более поздние файлы

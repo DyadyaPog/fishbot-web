@@ -1,13 +1,26 @@
 // Ядро кабинета: конфиг, состояние, авторизация, загрузка данных и навигация.
 // Модуль без сборки; вкладки подключаются фабриками из ./tabs/*.js.
 
-import { createBotTab } from './tabs/bot.js';
-import { createProfileTab } from './tabs/profile.js';
-import { createCollectionTab } from './tabs/collection.js';
-import { createInventoryTab } from './tabs/inventory.js';
-import { createShopTab } from './tabs/shop.js';
-import { createFeedbackTab } from './tabs/feedback.js';
-import { createAquariumTab } from './tabs/aquarium.js';
+/* Версия из адреса core.js (?v=) переходит во все вкладки. Так браузер
+   загружает один согласованный набор модулей, а не смесь из кэша. */
+const MODULE_VERSION = new URL(import.meta.url).search;
+const [
+    { createBotTab },
+    { createProfileTab },
+    { createCollectionTab },
+    { createInventoryTab },
+    { createShopTab },
+    { createFeedbackTab },
+    { createAquariumTab }
+] = await Promise.all([
+    import(`./tabs/bot.js${MODULE_VERSION}`),
+    import(`./tabs/profile.js${MODULE_VERSION}`),
+    import(`./tabs/collection.js${MODULE_VERSION}`),
+    import(`./tabs/inventory.js${MODULE_VERSION}`),
+    import(`./tabs/shop.js${MODULE_VERSION}`),
+    import(`./tabs/feedback.js${MODULE_VERSION}`),
+    import(`./tabs/aquarium.js${MODULE_VERSION}`)
+]);
 
 /* Кабинет игрока — статическая страница поверх Supabase.
  * Вход через Twitch (Supabase Auth), данные — строки игрока из Postgres.
@@ -41,7 +54,10 @@ const client = SUPABASE_READY
     })
     : null;
 const STORAGE_KEY = 'fishbot.channel';
-const ITEMS_CACHE_KEY = 'fishbot.items.catalog';
+const ITEMS_CACHE_KEY = 'fishbot.items.catalog.v5';
+/* Колонки витрины: с шагом 88 добавились данные рыбы. Старый набор нужен,
+   пока база не догнала код: карточки останутся без веса и типа. */
+const ITEMS_SELECT = 'id,name,rarity,price,kind,description,image_path,sprite_path,type_modifiers,rarity_modifiers';
 const ITEMS_CACHE_AT_KEY = 'fishbot.items.catalog.at';
 const ITEMS_CACHE_TTL = 60 * 60 * 1000;
 const MAX_CATCHES = 10;
@@ -136,15 +152,17 @@ const RARITY_LABELS = {
     hidden: 'Тайная'
 };
 
-/* Демо-коллекция: небольшой набор рыб для показа без сети. */
+/* Демо-коллекция: рыбы всех редкостей для показа без сети.
+   Поля совпадают с таблицей лута: вес, цена и тип. Тайной рыбы здесь нет. */
 const DEMO_FISH = [
-    { id: 'perch', name: 'Окунь', rarity: 'common', description: 'Обычная речная рыба.' },
-    { id: 'roach', name: 'Плотва', rarity: 'common', description: 'Мелкая, но частая.' },
-    { id: 'crucian', name: 'Карась', rarity: 'uncommon', description: 'Любит тихую воду.' },
-    { id: 'pike', name: 'Щука', rarity: 'rare', description: 'Хищник.' },
-    { id: 'catfish', name: 'Сом', rarity: 'epic', description: 'Крупный улов.' },
-    { id: 'sturgeon', name: 'Осётр', rarity: 'legendary', description: 'Редкий гость.' },
-    { id: 'golden_carp', name: 'Золотой карп', rarity: 'mythic', description: 'Мифическая рыба.' }
+    { id: 'roach', name: 'Плотва', rarity: 'common', description: 'Стайная рыбка у поверхности воды.', minPrice: 6, maxPrice: 9, minWeight: 30, maxWeight: 1800, fishType: 'surface' },
+    { id: 'perch', name: 'Окунь', rarity: 'common', description: 'Полосатый хищник средних вод.', minPrice: 7, maxPrice: 10, minWeight: 60, maxWeight: 4800, fishType: 'predator' },
+    { id: 'pike', name: 'Щука', rarity: 'uncommon', description: 'Засадный хищник, берёт крупную добычу.', minPrice: 22, maxPrice: 32, minWeight: 500, maxWeight: 28400, fishType: 'predator' },
+    { id: 'catfish', name: 'Сом', rarity: 'uncommon', description: 'Донный усач, любит глубокие ямы.', minPrice: 25, maxPrice: 37, minWeight: 2000, maxWeight: 130000, fishType: 'bottom' },
+    { id: 'salmon', name: 'Лосось', rarity: 'rare', description: 'Сильный хищник, идёт против течения.', minPrice: 53, maxPrice: 79, minWeight: 1500, maxWeight: 35890, fishType: 'predator' },
+    { id: 'golden_fish', name: 'Золотая рыбка', rarity: 'epic', description: 'Маленькая, но очень дорогая редкость.', minPrice: 129, maxPrice: 194, minWeight: 100, maxWeight: 3000, fishType: 'midwater' },
+    { id: 'golden_carp', name: 'Золотой карп', rarity: 'legendary', description: 'Символ богатства и удачи.', minPrice: 408, maxPrice: 612, minWeight: 5000, maxWeight: 20000, fishType: 'midwater' },
+    { id: 'starry_ray', name: 'Звёздный скат', rarity: 'mythic', description: 'Мифический скат из глубин.', minPrice: 1416, maxPrice: 2124, minWeight: 200000, maxWeight: 400000, fishType: 'bottom' }
 ];
 
 const ITEM_TYPES = {
@@ -268,6 +286,8 @@ const state = {
     /* Локальный кэш справочника items (имя/редкость/цена/тип/описание). */
     itemsCatalog: new Map(),
     itemsCatalogLoaded: false,
+    /* Рыбы текущего канала: только пойманные, из my_caught_fish_stats. */
+    fishMeta: new Map(),
     /* Магазин: выбранная страница редкости и кэш витрины по редкости. */
     shopRarity: 'common',
     shopItemsByRarity: new Map(),
@@ -389,9 +409,7 @@ async function loadItemsCatalog(force) {
     try {
         /* Таблица items закрыта для кабинета: читаем публичную вьюху
            (25_items_public.sql), где только витринные колонки. */
-        const { data, error } = await client
-            .from('items_public')
-            .select('id,name,rarity,price,kind,description,image_path,sprite_path,type_modifiers,rarity_modifiers');
+        const { data, error } = await client.from('items_public').select(ITEMS_SELECT);
         if (error) throw error;
         state.itemsCatalog = new Map((data || []).map((x) => [String(x.id), {
             id: String(x.id),
@@ -418,7 +436,7 @@ function clearItemsCache() {
 }
 
 function itemMeta(id) {
-    return state.itemsCatalog.get(String(id)) || null;
+    return state.itemsCatalog.get(String(id)) || state.fishMeta.get(String(id)) || null;
 }
 
 
@@ -521,14 +539,16 @@ function mapInventoryRow(row) {
     const effects = Array.isArray(metaEffects)
         ? metaEffects
         : (typeof metaEffects === 'string' ? (function () { try { const p = JSON.parse(metaEffects); return Array.isArray(p) ? p : []; } catch (e) { return []; } })() : []);
+    const rawKind = String(row.item_type || '').toLowerCase();
     return {
         id: String(row.id),
         item_id: row.item_id,
         /* Исходный тип строки inventory: fish/treasure/trash. UI-тип ниже
            сводит рыбу, мусор и сокровища к FISH. */
-        kind: String(row.item_type || '').toLowerCase(),
+        kind: rawKind,
         item_type: uiType(row.item_type),
-        name: item.name || row.item_id,
+        /* У рыбы нет id вместо имени: при сбое RPC показываем понятную подпись. */
+        name: item.name || (rawKind === 'fish' ? 'Название недоступно' : row.item_id),
         rarity: item.rarity || 'common',
         /* Цену продажи ставит attachSellPrices() из RPC, а не браузер. */
         sell_price: null,
@@ -589,7 +609,7 @@ function mapAquariumRow(row) {
         fishType: (rawMeta.fish_type || rawMeta.fishType)
             ? String(rawMeta.fish_type || rawMeta.fishType)
             : null,
-        name: String(rawMeta.name || item.name || row.item_id || 'Рыба'),
+        name: String(rawMeta.name || item.name || 'Название недоступно'),
         rarity: String(rawMeta.rarity || item.rarity || 'common').toLowerCase(),
         weight: Number.isFinite(weight) ? weight : 0,
         minWeight: Number.isFinite(minWeight) ? minWeight : 0,
@@ -653,7 +673,8 @@ async function loadPlayer() {
             },
             inventory: [],
             catches: [],
-            caughtFish: new Set()
+            caughtFish: new Map(),
+            fishDetails: new Map()
         }));
 
         const saved = savedChannel();
@@ -753,7 +774,7 @@ async function loadChannel(channelId) {
         toast('Не удалось загрузить справочник предметов');
     }
 
-    const [inventory, catches, chances, buffs, aquarium, capacity, aqStatus] = await Promise.all([
+    const [inventory, catches, chances, buffs, aquarium, capacity, aqStatus, fishStats, fishTotal] = await Promise.all([
         /* Справочник items подгружается отдельно и кэшируется локально,
            поэтому здесь только данные игрока — без join и без дублирования
            метаданных. */
@@ -764,7 +785,7 @@ async function loadChannel(channelId) {
             .order('item_type')
             .order('id'),
         /* Последние уловы — именно журнал catches: это лента конкретных
-           событий. Коллекция считается по истории (my_caught_fish_ids), а
+           событий. Коллекция считается по истории (my_caught_fish_stats), а
            сам журнал чистится по сроку хранения (шаг 60). */
         client.from('catches')
             .select('item_id,price,caught_at')
@@ -795,7 +816,11 @@ async function loadChannel(channelId) {
         /* Предел рыб задаёт база (шаг 77): та же функция, что у бота. */
         client.rpc('aquarium_capacity', { p_channel_id: Number(channelId) }),
         /* Прогресс аквариума (шаг 80): таблицы может ещё не быть, канал не ломаем. */
-        client.rpc('aquarium_cabinet_status', { p_channel_id: Number(channelId) })
+        client.rpc('aquarium_cabinet_status', { p_channel_id: Number(channelId) }),
+        /* Только пойманные рыбы: имя, редкость, картинка и описание. */
+        client.rpc('my_caught_fish_stats', { p_channel_id: Number(channelId) }),
+        /* Сколько всего видов: для закрытых карточек без имён и редкости. */
+        client.rpc('fish_species_total')
     ]);
 
     const error = inventory.error || catches.error;
@@ -810,6 +835,58 @@ async function loadChannel(channelId) {
     }
 
     channel.loadError = null;
+
+    /* Метаданные рыб: в items_public рыб больше нет, поэтому имя, редкость
+       и картинку даёт RPC только для пойманных видов текущего канала. */
+    channel.caughtFish = new Map();
+    channel.fishDetails = new Map();
+    channel.fishTotal = 0;
+    channel.fishStatsError = false;
+    channel.fishTotalError = false;
+    channel.fishError = null;
+    state.fishMeta = new Map();
+    if (fishStats.error) {
+        channel.fishStatsError = true;
+        channel.fishError = shortError(fishStats.error);
+        console.warn('my_caught_fish_stats:', fishStats.error.message);
+    } else {
+        const rows = fishStats.data || [];
+        channel.fishDetails = new Map(rows.map((row) => {
+            const id = String(row.item_id);
+            return [id, {
+                id,
+                kind: 'fish',
+                name: row.name || 'Название недоступно',
+                rarity: row.rarity || 'common',
+                description: row.description || '',
+                image_path: row.image_path || null,
+                sprite_path: row.sprite_path || null,
+                price: Number(row.price) || 0,
+                minWeight: Number(row.min_weight) || 0,
+                maxWeight: Number(row.max_weight) || 0,
+                fishType: row.fish_type ? String(row.fish_type) : ''
+            }];
+        }));
+        state.fishMeta = channel.fishDetails;
+        channel.caughtFish = new Map(rows.map((row) => [
+            String(row.item_id), Math.max(0, Number(row.catches) || 0)
+        ]));
+    }
+    if (fishTotal.error) {
+        channel.fishTotalError = true;
+        channel.fishError = channel.fishError || shortError(fishTotal.error);
+        console.warn('fish_species_total:', fishTotal.error.message);
+        channel.fishTotal = channel.fishDetails.size;
+    } else {
+        const total = Number(fishTotal.data);
+        channel.fishTotal = Number.isFinite(total) && total >= 0
+            ? total
+            : channel.fishDetails.size;
+    }
+    if (channel.fishError) {
+        toast('Не удалось загрузить данные рыб. Обновите страницу.');
+    }
+
     channel.inventory = (inventory.data || []).map(mapInventoryRow);
     if (aquarium.error) {
         console.warn('aquarium:', aquarium.error.message);
@@ -858,22 +935,13 @@ async function loadChannel(channelId) {
     channel.catches = (catches.data || []).map((row) => {
         const item = itemMeta(row.item_id) || (row.items && typeof row.items === 'object' ? row.items : {});
         return {
-            name: item.name || row.item_id,
+            name: item.name || 'Название недоступно',
             rarity: item.rarity || 'common',
             description: item.description ? String(item.description) : '',
             price: Number(row.price) || 0,
             at: relativeTime(row.caught_at)
         };
     });
-    /* Коллекция: какие рыбы игрок уже ловил на этом канале. */
-    try {
-        const caughtRes = await client.rpc('my_caught_fish_ids', { p_channel_id: Number(channelId) });
-        if (caughtRes.error) throw caughtRes.error;
-        channel.caughtFish = new Set((caughtRes.data || []).map((row) => String(row.item_id)));
-    } catch (caughtError) {
-        console.warn('my_caught_fish_ids:', caughtError && caughtError.message);
-        channel.caughtFish = channel.caughtFish || new Set();
-    }
 }
 
 /* Общее обновление: сбрасывает кэш справочника items и перезагружает
@@ -1297,9 +1365,11 @@ function startDemo() {
             ...buff,
             ends_at: new Date(Date.now() + minutesLeft * 60 * 1000).toISOString()
         })),
-        caughtFish: new Set(index === 0
-                             ? ['perch', 'pike', 'golden_carp']
-             : ['perch', 'roach']),
+        /* Демо-счётчики: у каждого вида своё число уловов — так видно
+           и звёзды, и подпись «поймано». */
+        caughtFish: new Map(Object.entries(index === 0
+            ? { roach: 24, perch: 12, pike: 3, salmon: 1, golden_carp: 1 }
+            : { roach: 8, perch: 5, catfish: 2, golden_fish: 1 })),
         aquarium: demoAquariumRows(index),
         aquariumState: demoAquariumState(index)
     }));
@@ -1653,7 +1723,7 @@ window.setFilter = setFilter;
 window.selectChannel = selectChannel;
 window.refreshAllData = refreshAllData;
 
-document.addEventListener('DOMContentLoaded', () => {
+function boot() {
     bind();
     bindAquarium();
     window.addEventListener('aquarium-scene-drop-inventory', (event) => {
@@ -1666,7 +1736,7 @@ document.addEventListener('DOMContentLoaded', () => {
     /* Гостевой экран не показываем до проверки сессии. */
     setStatus('Проверка входа…', true);
     startSession();
-});
+}
 
 /* Вкладки живут в отдельных модулях: вызовы идут через app. */
 function startBadgeAuthorization(...args) { return app.startBadgeAuthorization(...args); }
@@ -1727,3 +1797,11 @@ Object.assign(app, createInventoryTab(app));
 Object.assign(app, createShopTab(app));
 Object.assign(app, createFeedbackTab(app));
 Object.assign(app, createAquariumTab(app));
+
+/* Вкладки загружены через await: к этому моменту DOMContentLoaded мог уже
+   пройти. Тогда запускаемся сразу, иначе ждём событие. app уже собран. */
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+} else {
+    boot();
+}

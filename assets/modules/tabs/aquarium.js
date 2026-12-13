@@ -6,10 +6,11 @@
 // база через RPC. В демо-режиме те же формулы повторяются локально, чтобы
 // механику можно было проверить без сети и без базы.
 
-import {
-    TYPE_RULES, TYPE_KEYS, FEED_PRICE_FACTOR, PREDATOR_SATIETY_FACTOR,
+const MODULE_VERSION = new URL(import.meta.url).search;
+const {
+    TYPE_RULES, TYPE_KEYS, FISH_TYPE_LABELS, FEED_PRICE_FACTOR, PREDATOR_SATIETY_FACTOR,
     fishTypeOf, fishPearlUnits, typeEffectLabel, typeMods
-} from '../aquarium-types.js';
+} = await import(`../aquarium-types.js${MODULE_VERSION}`);
 
 export function createAquariumTab(app) {
     const { SUPABASE_READY, client, AQUARIUM_LIMIT_DEFAULT, RARITY, RARITY_LABELS, DEMO_FISH, state, el, esc, currentChannel, itemMeta, toast, relativeTime, formatDateTime, formatTimeLeft, loadChannel, fishImageUrl, initAquariumImages, loadAquariumBg, renderAll, shortError, sellItem } = app;
@@ -107,10 +108,7 @@ export function createAquariumTab(app) {
         return stats.pearlUnits * (1 + 0.20 * levels.light) * stats.ambushMult;
     }
 
-    /* Роли и подписи типов — из одного списка aquarium-types.js. */
-    const FISH_TYPE_LABELS = Object.fromEntries(
-        TYPE_KEYS.map((key) => [key, TYPE_RULES[key].role])
-    );
+    /* Подписи типов — из одного списка aquarium-types.js. */
     const FISH_TYPE_EFFECTS = Object.fromEntries(
         TYPE_KEYS.map((key) => [key, { label: typeEffectLabel(key) }])
     );
@@ -257,7 +255,7 @@ export function createAquariumTab(app) {
         return {
             id: String(row.id),
             itemId,
-            name: row.name || meta.name || itemId || 'Рыба',
+            name: row.name || meta.name || 'Название недоступно',
             rarity: String(row.rarity || meta.rarity || 'common').toLowerCase(),
             weight: Number(row.weight) || 0,
             minWeight: Number(row.minWeight) || 0,
@@ -370,13 +368,13 @@ export function createAquariumTab(app) {
 
     function demoAquariumRows(channelIndex) {
         const now = Date.now();
-        const mealsByIndex = [24, 8, 101, 3, 14, 0, 100];
+        const mealsByIndex = [24, 8, 101, 3, 14, 0, 100, 44];
         const base = (DEMO_FISH || []).map((fish, index) => {
             const meals = mealsByIndex[index] == null ? 0 : mealsByIndex[index];
             return {
                 id: `demo-aquarium-${channelIndex}-${index}`,
                 itemId: fish.id,
-                fishType: DEMO_FISH_TYPES[fish.id] || null,
+                fishType: fish.fishType || DEMO_FISH_TYPES[fish.id] || null,
                 price: 12 + index * 7,
                 name: fish.name,
                 rarity: fish.rarity,
@@ -405,7 +403,7 @@ export function createAquariumTab(app) {
         base.push({
             id: `demo-aquarium-${channelIndex}-weight-min`,
             itemId: 'perch',
-            fishType: 'midwater',
+            fishType: 'predator',
             name: 'Окунь',
             rarity: 'common',
             weight: 100,
@@ -420,7 +418,7 @@ export function createAquariumTab(app) {
         base.push({
             id: `demo-aquarium-${channelIndex}-weight-max`,
             itemId: 'perch',
-            fishType: 'midwater',
+            fishType: 'predator',
             name: 'Окунь',
             rarity: 'common',
             weight: 1000,

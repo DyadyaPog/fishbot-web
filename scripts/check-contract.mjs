@@ -3,7 +3,7 @@
 //   node scripts/check-contract.mjs
 //
 // 1. каждый rpc('x') и .from('y') из assets/app.js и assets/modules/** упомянут
-//    в supabase/*.sql;
+//    в supabase/*.sql или supabase/rpc/*.sql;
 // 2. все SQL-файлы есть в таблице шагов supabase/README.md;
 // 3. config.js содержит числовой schemaVersion;
 // 4. assets/contract.js существует и помечен как сгенерированный.
@@ -39,9 +39,15 @@ const appSource = [
     ...moduleFiles.map((file) => fs.readFileSync(file, 'utf8'))
 ].join('\n');
 const sqlFiles = fs.readdirSync(SUPABASE).filter((file) => file.endsWith('.sql'));
-const sqlText = sqlFiles
-    .map((file) => fs.readFileSync(path.join(SUPABASE, file), 'utf8'))
-    .join('\n');
+/* Тела функций живут в supabase/rpc/: без них проверка не видит RPC. */
+const rpcDir = path.join(SUPABASE, 'rpc');
+const rpcFiles = fs.existsSync(rpcDir)
+    ? fs.readdirSync(rpcDir).filter((file) => file.endsWith('.sql'))
+    : [];
+const sqlText = [
+    ...sqlFiles.map((file) => fs.readFileSync(path.join(SUPABASE, file), 'utf8')),
+    ...rpcFiles.map((file) => fs.readFileSync(path.join(rpcDir, file), 'utf8'))
+].join('\n');
 
 // 1. RPC и таблицы/вьюхи, которые зовёт страница.
 const rpcNames = new Set([...appSource.matchAll(/\.rpc\(\s*'([a-z0-9_]+)'/gi)].map((m) => m[1]));

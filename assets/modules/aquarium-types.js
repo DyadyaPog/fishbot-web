@@ -3,20 +3,25 @@
 // Меняешь число здесь — поменяй его там и в fishBot/docs/systems/aquarium.md.
 
 export const TYPE_RULES = {
-    surface:  { role: 'собиратель', pearl: 0.8, planktonFlat: 5 },
-    midwater: { role: 'труженик',   pearl: 1,   feedDiscountPct: 10 },
-    bottom:   { role: 'фильтратор', pearl: 1.2, offlinePer: 3 },
-    predator: { role: 'охотник',    pearl: 0.9, satietySavePct: 15 },
-    ambush:   { role: 'хранитель',  pearl: 1.3, speciesPct: 1, speciesCapPct: 20 },
-    eel:      { role: 'энергетик',  pearl: 1,   planktonPct: 5, planktonCapPct: 25 },
-    drift:    { role: 'глубинный',  pearl: 1.1, offlinePer: 2 },
-    jelly:    { role: 'экзот',      pearl: 1.2, planktonPct: 10 },
+    surface:  { role: 'Собиратель', pearl: 0.8, planktonFlat: 5 },
+    midwater: { role: 'Труженик',   pearl: 1,   feedDiscountPct: 10 },
+    bottom:   { role: 'Фильтратор', pearl: 1.2, offlinePer: 3 },
+    predator: { role: 'Охотник',    pearl: 0.9, satietySavePct: 15 },
+    ambush:   { role: 'Хранитель',  pearl: 1.3, speciesPct: 1, speciesCapPct: 20 },
+    eel:      { role: 'Энергетик',  pearl: 1,   planktonPct: 5, planktonCapPct: 25 },
+    drift:    { role: 'Глубинный',  pearl: 1.1, offlinePer: 2 },
+    jelly:    { role: 'Экзот',      pearl: 1.2, planktonPct: 10 },
     /* Трофей — тайная рыба: своя база жемчуга без своих множителей.
        Ключ trophy_midwater: трофей держится в толще воды, поведение своё. */
-    trophy_midwater: { role: 'трофей', pearlBase: 30 }
+    trophy_midwater: { role: 'Трофей', pearlBase: 30 }
 };
 
 export const TYPE_KEYS = Object.keys(TYPE_RULES);
+
+/* Русские подписи типов — один список для аквариума и коллекции. */
+export const FISH_TYPE_LABELS = Object.fromEntries(
+    TYPE_KEYS.map((key) => [key, TYPE_RULES[key].role])
+);
 export const TROPHY_PEARL_MULT = 1.5;
 
 /* База жемчуга от редкости: столько 💎/ч даёт взрослая рыба до поправки
