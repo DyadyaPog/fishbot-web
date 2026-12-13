@@ -11,8 +11,9 @@ export const TYPE_RULES = {
     eel:      { role: 'энергетик',  pearl: 1,   planktonPct: 5, planktonCapPct: 25 },
     drift:    { role: 'глубинный',  pearl: 1.1, offlinePer: 2 },
     jelly:    { role: 'экзот',      pearl: 1.2, planktonPct: 10 },
-    /* Трофей — уникальная тайная рыба: своя база жемчуга без своих множителей. */
-    trophy:   { role: 'трофей',     pearlBase: 30 }
+    /* Трофей — тайная рыба: своя база жемчуга без своих множителей.
+       Ключ trophy_midwater: трофей держится в толще воды, поведение своё. */
+    trophy_midwater: { role: 'трофей', pearlBase: 30 }
 };
 
 export const TYPE_KEYS = Object.keys(TYPE_RULES);
@@ -43,7 +44,7 @@ export const PREDATOR_SATIETY_FACTOR = 1 - TYPE_RULES.predator.satietySavePct / 
 export function fishTypeOf(row) {
     const rarity = String(row && row.rarity || '').toLowerCase();
     const unique = Boolean(row && (row.unique || row.is_unique));
-    if (unique || rarity === 'hidden') return 'trophy';
+    if (unique || rarity === 'hidden') return 'trophy_midwater';
     return String(row && (row.fishType || row.fish_type) || '').toLowerCase();
 }
 
@@ -56,7 +57,7 @@ export function pearlCoef(type) {
    Трофей даёт 30 всегда, остальные — от редкости, типа и стадии. */
 export function fishPearlUnits(row, stage = 2) {
     const type = fishTypeOf(row);
-    if (type === 'trophy') return TYPE_RULES.trophy.pearlBase;
+    if (type === 'trophy_midwater') return TYPE_RULES.trophy_midwater.pearlBase;
     if (Number(stage) < 2) return 0;
     return rarityPearl(row && row.rarity)
         * pearlCoef(type)

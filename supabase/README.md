@@ -110,6 +110,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 83 | `83_twitch_relink.sql` | перенос привязки `accounts.auth_id` на новый вход, если у старого входа тот же Twitch ID от другого провайдера — убирает ошибку «Twitch ID уже привязан к другому аккаунту» после смены провайдера |
 | 84 | `84_aquarium_trophy_type.sql` | тип рыбы «трофей»: уникальная тайная рыба даёт свои 30 💎/ч без тип/стадии, общие бонусы аквариума действуют; вес всегда одинаковый |
 | 85 | `85_aquarium_trophy_feed.sql` | трофей нельзя кормить: `aquarium_aq_feed` возвращает `not_feedable`, планктон не тратится (бот и кабинет получают тот же отказ) |
+| 86 | `86_hidden_limits.sql` | предел копий тайной рыбы на канале: `fish_prepare` получает список тайных id и возвращает `item_counts` (`{"iuy_tail": 3}`) — число по `inventory` и `aquarium` одним чтением; `unique: true` у рыбы по-прежнему даёт одну копию |
+| 87 | `87_trophy_midwater.sql` | тип трофея переименован: `trophy` → `trophy_midwater` (тайная или уникальная рыба). Тела функций — `rpc/aquarium_progression.sql`: 30 💎/ч, кормление запрещено, пятый тип не считается обычным |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -181,6 +183,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 83_twitch_relink.sql
 84_aquarium_trophy_type.sql
 85_aquarium_trophy_feed.sql
+86_hidden_limits.sql
+87_trophy_midwater.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен

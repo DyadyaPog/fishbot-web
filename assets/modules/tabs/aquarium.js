@@ -266,7 +266,7 @@ export function createAquariumTab(app) {
             quantity: Number(row.quantity) || 1,
             unique: Boolean(row.unique),
             fishType: fishTypeOf(row),
-            isTrophy: fishTypeOf(row) === 'trophy',
+            isTrophy: fishTypeOf(row) === 'trophy_midwater',
             meals,
             weightStage,
             stage,
@@ -1025,7 +1025,7 @@ export function createAquariumTab(app) {
         const fish = (channel.aquarium || []).find((row) => String(row.id) === String(aquariumId));
         if (!fish) return { ok: false, code: 'not_found' };
         /* Трофей не растёт: кормление только тратило бы планктон. */
-        if (fishTypeOf(fish) === 'trophy') return { ok: false, code: 'not_feedable' };
+        if (fishTypeOf(fish) === 'trophy_midwater') return { ok: false, code: 'not_feedable' };
         const cost = feedCostFor(fish.rarity, hasMidwater(channel.aquarium));
         if ((Number(aq.plankton) || 0) < cost) {
             return { ok: false, code: 'no_food', plankton: Number(aq.plankton) || 0, cost, rarity: fish.rarity };

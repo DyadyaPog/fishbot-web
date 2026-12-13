@@ -149,9 +149,9 @@
             wander: 0.4, curiosity: 60, fear: 85, schooling: 0.25,
             tailHz: 0.5, amp: 0.05
         },
-        /* Трофей — уникальная тайная рыба: едва плывёт в толще воды, никогда
+        /* Трофей — тайная рыба: едва плывёт в толще воды, никогда
            не ускоряется и реагирует, когда рядом проплывает другая рыба. */
-        trophy: {
+        trophy_midwater: {
             depth: [0.35, 0.65], cruise: 7, burst: 7, turn: 1.5,
             wander: 0.25, curiosity: 40, fear: 40, schooling: 0,
             tailHz: 0.45, amp: 0.03, noBurst: true,
@@ -204,7 +204,7 @@
     function inferProfile(row) {
         const type = String(row.fishType || '').trim().toLowerCase();
         /* Тайная или уникальная рыба — трофей, даже если в meta старый тип. */
-        if (row.unique || String(row.rarity || '').toLowerCase() === 'hidden') return 'trophy';
+        if (row.unique || String(row.rarity || '').toLowerCase() === 'hidden') return 'trophy_midwater';
         if (PROFILES[type]) return type;
         const id = String(row.itemId || '').toLowerCase();
         if (JELLY_WORDS.test(id) || /^(jelly|medusa)/.test(type)) return 'jelly';
@@ -604,7 +604,7 @@
                максимальному для вида, тем больше L.*/
             const L = fishLength(row) * 0.8 * (0.8 + 0.5 * weightRatio(row));
             const jelly = inferProfile(row) === 'jelly';
-            const trophy = inferProfile(row) === 'trophy';
+            const trophy = inferProfile(row) === 'trophy_midwater';
             const radius = jelly ? L * 0.2 : L * 0.15;
             const profile = PROFILES[inferProfile(row)];
             const x = window.Phaser.Math.Between(this.tank.x + 40, this.tank.x + this.tank.w - 40);
