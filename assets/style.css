@@ -2168,6 +2168,13 @@ body.auth-pending #page-title { visibility: hidden; }
     text-align: center;
 }
 
+.shop-owned {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--success);
+    text-align: center;
+}
+
 .shop-curse {
     font-size: 0.72rem;
     font-weight: 600;

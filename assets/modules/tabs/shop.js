@@ -313,6 +313,27 @@ export function createShopTab(app) {
         return types;
     }
 
+    /* Метка «уже есть» для снаряжения из инвентаря текущего канала.
+       id в инвентаре бывает с суффиксом экземпляра (_1), а в витрине — базовый. */
+    function shopOwnedEquipment(item) {
+        if (!item || item.kind === 'artifact') return '';
+        const shopId = String(item.id || '');
+        if (!shopId) return '';
+        let quantity = 0;
+        let equipped = false;
+        for (const owned of currentInventory()) {
+            const ownedId = String(owned.item_id || owned.id || '');
+            if (ownedId !== shopId && ownedId.replace(/_\d+$/, '') !== shopId) continue;
+            quantity += Math.max(0, Number(owned.quantity) || 0);
+            if (owned.is_equipped) equipped = true;
+        }
+        if (!quantity) return '';
+        const parts = ['✓ Уже есть'];
+        if (equipped) parts.push('надето');
+        if (quantity > 1) parts.push(`×${quantity}`);
+        return parts.join(' · ');
+    }
+
     /* Те же ограничения, что проверяет RPC: показываем их до нажатия. */
     function shopBlockReason(item) {
         const channel = currentChannel();
@@ -332,6 +353,7 @@ export function createShopTab(app) {
         const rarity = RARITY[item.rarity] || RARITY.empty;
         const kind = shopKindDetails(item.kind);
         const reason = shopBlockReason(item);
+        const ownedLabel = shopOwnedEquipment(item);
         const artifactType = item.kind === 'artifact' && item.artifactType
             ? ARTIFACT_TYPES[item.artifactType]
             : null;
@@ -361,6 +383,7 @@ export function createShopTab(app) {
                 ${effectsBlock}
                 ${curseBlock}
                 <div class="shop-footer">
+                    ${ownedLabel ? `<div class="shop-owned">${esc(ownedLabel)}</div>` : ''}
                     ${reason ? `<div class="shop-lock">${esc(reason)}</div>` : ''}
                     <div class="inv-actions">
                         <button class="btn-admin primary" data-action="shop-buy" data-item="${esc(item.id)}" data-kind="${esc(item.kind)}"${reason ? ' disabled' : ''}>Купить</button>
@@ -549,7 +572,9 @@ export function createShopTab(app) {
             return;
         }
 
-        if (!window.confirm(`Купить «${item.name}» за ${formatMoney(item.price)}?`)) return;
+        const ownedLabel = shopOwnedEquipment(item);
+        const ownedNote = ownedLabel ? ' Этот предмет уже есть в инвентаре.' : '';
+        if (!window.confirm(`Купить «${item.name}» за ${formatMoney(item.price)}?${ownedNote}`)) return;
 
         const isArtifact = rawKind === 'artifact' || item.kind === 'artifact';
         const payload = {
@@ -619,5 +644,5 @@ export function createShopTab(app) {
     }
 
 
-    return { artifactShopUntil, isArtifactShopOpen, shopMinutesLeft, applyShopState, loadShopState, subscribeShopState, unsubscribeShopState, isAnnouncementActive, loadAnnouncements, subscribeAnnouncements, unsubscribeAnnouncements, startAnnouncementTimer, stopAnnouncementTimer, renderAnnouncements, handleShopStateChange, renderShopNav, renderShopAlert, shopItemsFor, shopKindDetails, ownedArtifactTypes, shopBlockReason, renderShopCard, renderShopPages, renderShopBalance, renderShop, renderArtifactShop, loadShopItems, shopRequestInFlight, ensureShopItems, openShopTab, buyShopItem, shopTicker, shopPollAt, startShopTicker };
+    return { artifactShopUntil, isArtifactShopOpen, shopMinutesLeft, applyShopState, loadShopState, subscribeShopState, unsubscribeShopState, isAnnouncementActive, loadAnnouncements, subscribeAnnouncements, unsubscribeAnnouncements, startAnnouncementTimer, stopAnnouncementTimer, renderAnnouncements, handleShopStateChange, renderShopNav, renderShopAlert, shopItemsFor, shopKindDetails, ownedArtifactTypes, shopOwnedEquipment, shopBlockReason, renderShopCard, renderShopPages, renderShopBalance, renderShop, renderArtifactShop, loadShopItems, shopRequestInFlight, ensureShopItems, openShopTab, buyShopItem, shopTicker, shopPollAt, startShopTicker };
 }
