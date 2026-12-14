@@ -1729,7 +1729,25 @@ function bind() {
         }
     });
 
-    document.addEventListener('visibilitychange', () => {
+        const scrollTopButton = el('scroll-top');
+    const pageScroller = document.querySelector('.content');
+    function updateScrollTopButton() {
+        if (!scrollTopButton) return;
+        const top = pageScroller ? pageScroller.scrollTop : 0;
+        const windowTop = window.scrollY || document.documentElement.scrollTop || 0;
+        scrollTopButton.hidden = Math.max(top, windowTop) < 300;
+    }
+    if (scrollTopButton) {
+        scrollTopButton.addEventListener('click', () => {
+            if (pageScroller) pageScroller.scrollTo({ top: 0, behavior: 'smooth' });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            document.documentElement.scrollTop = 0;
+        });
+        if (pageScroller) pageScroller.addEventListener('scroll', updateScrollTopButton, { passive: true });
+        window.addEventListener('scroll', updateScrollTopButton, { passive: true });
+        updateScrollTopButton();
+    }
+document.addEventListener('visibilitychange', () => {
         if (document.visibilityState !== 'visible') return;
         refreshSellPrices();
         loadShopState();
