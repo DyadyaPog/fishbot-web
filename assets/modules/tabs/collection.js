@@ -3,7 +3,7 @@
 
 /* Русские подписи типов — общий список с аквариумом. */
 const MODULE_VERSION = new URL(import.meta.url).search;
-const { FISH_TYPE_LABELS } = await import(`../aquarium-types.js${MODULE_VERSION}`);
+const { FISH_TYPE_LABELS, typeEffectLabel } = await import(`../aquarium-types.js${MODULE_VERSION}`);
 
 /* Звёзды вида: сколько раз рыбу поймали. */
 const STAR_THRESHOLDS = [1, 5, 15, 40, 100];
@@ -62,42 +62,35 @@ export function createCollectionTab(app) {
         return channel && channel.fishDetails instanceof Map ? channel.fishDetails : new Map();
     }
 
+    /* Строка под названием: звёзды и число уловов. */
     function starsHtml(count) {
         const stars = catchStars(count);
         return `
-            <div class="collection-stars" title="Поймано: ${count}. Звёзд: ${stars} из 5" aria-label="Поймано: ${count}, звёзд: ${stars} из 5">
-                <span class="collection-stars-on">${'★'.repeat(stars)}</span><span class="collection-stars-off">${'☆'.repeat(5 - stars)}</span>
+            <div class="collection-stars-row" title="Поймано: ${count}. Звёзд: ${stars} из 5" aria-label="Поймано: ${count}, звёзд: ${stars} из 5">
+                <div class="collection-stars">
+                    <span class="collection-stars-on">${'★'.repeat(stars)}</span><span class="collection-stars-off">${'☆'.repeat(5 - stars)}</span>
+                </div>
+                <div class="collection-count"><strong>${count}</strong> поймано</div>
             </div>
         `;
     }
 
-    function detailRow(label, value) {
+    /* hint: всплывающая подсказка на строке — так же, как в аквариуме. */
+    function detailRow(label, value, hint) {
         if (!value) return '';
+        const hintAttr = hint ? ` title="${esc(hint)}"` : '';
         return `
-            <div class="collection-detail">
+            <div class="collection-detail${hint ? ' has-hint' : ''}"${hintAttr}>
                 <span class="collection-detail-label">${label}</span>
                 <span class="collection-detail-value">${value}</span>
             </div>
         `;
     }
 
+    /* Статы карточки: цена, вес, тип. */
     function detailsHtml(fish) {
         const fields = fishFields(fish);
         const rows = [];
-
-        if (fields.fishType) {
-            const label = FISH_TYPE_LABELS[fields.fishType] || fields.fishType;
-            rows.push(detailRow('Тип', esc(label)));
-        }
-
-        const minWeight = formatWeight(fields.minWeight);
-        const maxWeight = formatWeight(fields.maxWeight);
-        if (maxWeight) {
-            const range = minWeight && minWeight !== maxWeight
-                ? `${minWeight} – ${maxWeight}`
-                : maxWeight;
-            rows.push(detailRow('Вес', esc(range)));
-        }
 
         /* В демо есть диапазон, из базы приходит одна каталожная цена. */
         let price = '';
@@ -111,6 +104,22 @@ export function createCollectionTab(app) {
             price = `${formatMoney(fields.price)} 💰`;
         }
         if (price) rows.push(detailRow('Цена', esc(price)));
+
+        const minWeight = formatWeight(fields.minWeight);
+        const maxWeight = formatWeight(fields.maxWeight);
+        if (maxWeight) {
+            const range = minWeight && minWeight !== maxWeight
+                ? `${minWeight} – ${maxWeight}`
+                : maxWeight;
+            rows.push(detailRow('Вес', esc(range)));
+        }
+
+        if (fields.fishType) {
+            const label = FISH_TYPE_LABELS[fields.fishType] || fields.fishType;
+            const effect = typeEffectLabel(fields.fishType);
+            /* Подсказка: только числа бонусов, без лишнего текста. */
+            rows.push(detailRow('Тип', esc(label), effect));
+        }
 
         return rows.length ? `<div class="collection-details">${rows.join('')}</div>` : '';
     }
@@ -276,7 +285,9 @@ export function createCollectionTab(app) {
                     if (isCaught) {
                         const url = fishImageUrl(fish);
                         const description = fish.description || '';
-                        const desc = description ? `<div class="item-meta">${esc(description)}</div>` : '';
+                        const desc = description
+                            ? `<div class="collection-desc"><div class="item-meta">${esc(description)}</div></div>`
+                            : '';
                         return `
                             <div class="collection-card caught" data-fish-id="${esc(String(fish.id ?? ''))}" data-fish-name="${esc(String(fish.name || ''))}" data-fish-rarity="${esc(String(fish.rarity || ''))}" style="--rarity-color:${rarityInfo.color}; border-left-color:${rarityInfo.color}">
                                 <div class="collection-img-wrap">
@@ -286,9 +297,8 @@ export function createCollectionTab(app) {
                                     <div class="collection-name">${esc(fish.name || 'Название недоступно')}</div>
                                     ${starsHtml(count)}
                                 </div>
-                                ${desc}
-                                <div class="collection-count">Поймано: <strong>${count}</strong></div>
                                 ${detailsHtml(fish)}
+                                ${desc}
                             </div>
                         `;
                     }

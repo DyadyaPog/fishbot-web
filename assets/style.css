@@ -2401,6 +2401,14 @@ body.auth-pending #page-title { visibility: hidden; }
     line-height: 1.3;
 }
 
+.collection-stars-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
 .collection-stars {
     font-size: 1rem;
     letter-spacing: 0.1rem;
@@ -2448,6 +2456,11 @@ body.auth-pending #page-title { visibility: hidden; }
     font-variant-numeric: tabular-nums;
 }
 
+/* Строка с подсказкой: только курсор, без подчёркивания. */
+.collection-detail.has-hint {
+    cursor: help;
+}
+
 .collection-card.locked .collection-name {
     color: var(--text-muted);
 }
@@ -2478,6 +2491,14 @@ body.auth-pending #page-title { visibility: hidden; }
     overflow-wrap: anywhere;
     word-break: break-word;
     line-height: 1.4;
+}
+
+/* Описание — внизу карточки, после черты. */
+.collection-desc {
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--glass-border);
+    font-size: 0.78rem;
+    color: var(--text-muted);
 }
 
 /* Бот на канале: статус подключения и действия стримера */
@@ -2999,9 +3020,15 @@ body:has(#aquarium.active) #setup-notice { display: none; }
     font-weight: 500;
 }
 
+/* Список — сетка карточек: на широком экране в два столбца, на узком — в один.
+   Строки сетки — по содержимому: иначе 1fr растягивает карточку на всю
+   высоту панели, когда рыб мало. Карточки одной строки выравниваются
+   по самой высокой в строке за счёт align-items: stretch. */
 .aquarium-list {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+    align-content: start;
+    align-items: stretch;
     gap: 0.35rem;
     min-height: 0;
     padding-right: 0.2rem;
@@ -3013,17 +3040,38 @@ body:has(#aquarium.active) #setup-notice { display: none; }
 #aquarium-list,
 .aquarium-bag-list { flex: 1 1 auto; }
 
+/* Карточка рыбы: шапка с фото и кнопками, ниже — статы, рост и полоса.
+   При узком окне всё переносится по строкам, а не слипается. */
 .aq-fish {
     display: flex;
-    gap: 0.6rem;
-    align-items: flex-start;
-    padding: 0.5rem 0.55rem;
+    flex-direction: column;
+    gap: 0.4rem;
+    height: 100%;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 0.45rem 0.5rem;
     border: 1px solid var(--glass-border);
     border-radius: 14px;
     background: rgba(255, 255, 255, 0.03);
     cursor: grab;
     outline: none;
     transition: var(--transition);
+}
+
+.aq-fish-head {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 0.45rem;
+    min-width: 0;
+}
+
+.aq-fish-id {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
 }
 
 .aq-fish:active { cursor: grabbing; }
@@ -3039,8 +3087,8 @@ body:has(#aquarium.active) #setup-notice { display: none; }
 
 .aq-fish-thumb {
     flex-shrink: 0;
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
     border-radius: 10px;
     background: rgba(2, 6, 23, 0.5);
     object-fit: contain;
@@ -3050,25 +3098,30 @@ body:has(#aquarium.active) #setup-notice { display: none; }
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: 0.3rem;
     min-width: 0;
 }
 
 .aq-fish-top {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.1rem 0.5rem;
+    align-items: center;
+    gap: 0.2rem 0.45rem;
     min-width: 0;
 }
 
+/* Имя — максимум две строки; полное имя — в title. */
 .aq-fish-name {
-    overflow: hidden;
+    min-width: 0;
     color: var(--text-main);
     font-size: 0.88rem;
     font-weight: 700;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
 }
 
 .aq-fish-rarity {
@@ -3085,21 +3138,47 @@ body:has(#aquarium.active) #setup-notice { display: none; }
 }
 
 .aq-fish-code {
+    display: block;
+    overflow: hidden;
     color: var(--text-dim);
     font-family: ui-monospace, Consolas, monospace;
     font-size: 0.64rem;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
 
+/* Статы — плашки по размеру текста: на широком экране не растягиваются. */
 .aq-fish-facts {
     display: flex;
+    flex: 1 1 auto;
     flex-wrap: wrap;
-    gap: 0.1rem 0.7rem;
-    color: var(--text-muted);
-    font-size: 0.68rem;
+    align-content: flex-start;
+    gap: 0.2rem;
+    min-height: 3.1rem;
+    min-width: 0;
 }
 
-.aq-fish-facts i {
+.aq-fish-aquarium .aq-fish-facts { min-height: 4.2rem; }
+
+.aq-fact {
+    flex: 0 1 auto;
+    max-width: 100%;
+    min-width: 0;
+    padding: 0.14rem 0.38rem;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.035);
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
+.aq-fact i {
     color: var(--text-dim);
     font-style: normal;
 }
@@ -3108,23 +3187,38 @@ body:has(#aquarium.active) #setup-notice { display: none; }
 
 .aq-fish-growth {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 0.55rem;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin-top: auto;
 }
 
-.aq-phases { display: inline-flex; gap: 0.2rem; }
+/* Размеры — плашки по тексту, всегда в одну строку. */
+.aq-phases {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0.18rem;
+    min-width: 0;
+    overflow: hidden;
+}
 
 .aq-phase {
-    padding: 0.01rem 0.32rem;
+    display: flex;
+    flex: 0 1 auto;
+    align-items: baseline;
+    gap: 0.14rem;
+    min-width: 0;
+    padding: 0.08rem 0.26rem;
     border: 1px solid var(--glass-border);
-    border-radius: 999px;
+    border-radius: 9px;
     color: var(--text-dim);
-    font-size: 0.62rem;
+    font-size: 0.55rem;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .aq-phase i {
-    margin-left: 0.18rem;
     color: var(--text-dim);
     font-size: 0.56rem;
     font-style: normal;
@@ -3146,7 +3240,11 @@ body:has(#aquarium.active) #setup-notice { display: none; }
 
 .aq-fish-meals {
     color: var(--text-muted);
-    font-size: 0.66rem;
+    font-size: 0.64rem;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .aq-fish-bar {
@@ -3169,6 +3267,7 @@ body:has(#aquarium.active) #setup-notice { display: none; }
     display: flex;
     flex-shrink: 0;
     gap: 0.25rem;
+    margin-left: auto;
 }
 
 .aquarium-row-action {
@@ -3571,11 +3670,14 @@ body:has(#aquarium.active) #setup-notice { display: none; }
     .aquarium-status { grid-template-columns: 1fr; }
     .aq-rates { justify-content: flex-start; text-align: left; }
     .aq-upgrades { grid-template-columns: 1fr 1fr; }
+}
 
-    .aq-fish { flex-wrap: wrap; }
-
-    .aq-fish-actions {
-        width: 100%;
-        justify-content: flex-end;
-    }
+/* Узкая карточка: кнопки остаются в одной строке с именем, только меньше. */
+@media (max-width: 520px) {
+    .aq-fish-head { flex-wrap: nowrap; gap: 0.35rem; }
+    .aq-fish-thumb { width: 34px; height: 34px; }
+    .aq-fish-name { font-size: 0.84rem; }
+    .aquarium-row-action { width: 22px; height: 22px; font-size: 0.85rem; }
+    .aq-fish-facts,
+    .aq-fish-aquarium .aq-fish-facts { min-height: 0; }
 }

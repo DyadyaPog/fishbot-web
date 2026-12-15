@@ -79,7 +79,8 @@ export function typeEffectLabel(type) {
     const parts = [pearl];
     if (rule.planktonFlat) parts.push(`+${rule.planktonFlat} 🦠/ч`);
     if (rule.feedDiscountPct) parts.push(`кормление −${rule.feedDiscountPct}%`);
-    if (rule.satietySavePct) parts.push(`сытость −${rule.satietySavePct}%`);
+    /* Не «сытость −15%», а расход: сытость падает медленнее. */
+    if (rule.satietySavePct) parts.push(`расход сытости −${rule.satietySavePct}%`);
     if (rule.speciesPct) parts.push(`+${rule.speciesPct}% за вид (до +${rule.speciesCapPct}%)`);
     if (rule.planktonPct) {
         parts.push(rule.planktonCapPct

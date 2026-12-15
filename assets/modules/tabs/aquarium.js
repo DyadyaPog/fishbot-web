@@ -470,6 +470,12 @@ export function createAquariumTab(app) {
             && Number(channel.aquariumState.plankton) >= feedCost;
         const aquariumFull = source === 'bag'
             && (channel && Array.isArray(channel.aquarium) ? channel.aquarium.length : 0) >= state.aquariumLimit;
+        const lockedUntil = fish.locked && fish.addedAt
+            ? new Date(new Date(fish.addedAt).getTime() + 12 * 60 * 60 * 1000).toISOString()
+            : null;
+        const lockedText = lockedUntil
+            ? `Заблокирована до ${formatDateTime(lockedUntil)}`
+            : 'Заблокирована на 12 часов после добавления в аквариум';
 
         const phases = STAGE_NAMES.map((name, index) => {
             const limit = STAGE_LIMITS[index];
@@ -478,35 +484,37 @@ export function createAquariumTab(app) {
             return `<span class="aq-phase${cls}" title="${esc(name)}: ${range} кормлений">${esc(name)}<i>${range}</i></span>`;
         }).join('');
 
+        /* Каждый стат — отдельная плашка: строки переносятся и не слипаются. */
         const facts = [];
         if (fish.weight && !fish.isTrophy) {
             const range = fish.minWeight && fish.maxWeight
                 ? ` <i>· вид ${kg(fish.minWeight)}–${kg(fish.maxWeight)}</i>`
                 : '';
-            facts.push(`<span title="Вес этой рыбы и обычный вес вида">⚖️ ${esc(kg(fish.weight))}${range}</span>`);
-            if (fish.weightStage > 0) {
-                facts.push(`<span title="Стадия, которую даёт вес относительно вида">📏 по весу: ${esc(STAGE_NAMES[fish.weightStage])}</span>`);
-            }
+            const stageHint = fish.weightStage > 0 ? ` · 📏 ${esc(STAGE_NAMES[fish.weightStage])}` : '';
+            const weightTitle = fish.weightStage > 0
+                ? `Вес этой рыбы и обычный вес вида; вес даёт стадию: ${STAGE_NAMES[fish.weightStage]}`
+                : 'Вес этой рыбы и обычный вес вида';
+            facts.push(`<span class="aq-fact" title="${esc(weightTitle)}">⚖️ ${esc(kg(fish.weight))}${range}${stageHint}</span>`);
         }
         if (fish.caughtAt) {
-            facts.push(`<span title="Когда поймана">🎣 ${esc(relativeTime(fish.caughtAt))}</span>`);
+            facts.push(`<span class="aq-fact" title="Когда поймана">🎣 ${esc(relativeTime(fish.caughtAt))}</span>`);
         }
         if (fish.price && !fish.isTrophy) {
-            facts.push(`<span title="${source === 'aquarium' ? 'Цена, за которую рыба была поймана' : 'Цена продажи'} ">💰 ${fmt(fish.price)}</span>`);
+            facts.push(`<span class="aq-fact" title="${source === 'aquarium' ? 'Цена, за которую рыба была поймана' : 'Цена продажи'} ">💰 ${fmt(fish.price)}</span>`);
         }
         if (source === 'bag' && fish.quantity > 1) {
-            facts.push(`<span title="Сколько таких рыб лежит в инвентаре">📦 ${fish.quantity} шт.</span>`);
+            facts.push(`<span class="aq-fact" title="Сколько таких рыб лежит в инвентаре">📦 ${fish.quantity} шт.</span>`);
         }
         if (source === 'aquarium' && fish.addedAt) {
-            facts.push(`<span title="Когда рыба запущена в аквариум">📥 ${esc(formatDateTime(fish.addedAt))}</span>`);
+            facts.push(`<span class="aq-fact" title="Когда рыба запущена в аквариум: ${esc(formatDateTime(fish.addedAt))}">📥 ${esc(relativeTime(fish.addedAt))}</span>`);
         }
         if (fish.unique) {
-            facts.push('<span title="Такая рыба одна на канал">✨ уникальная</span>');
+            facts.push('<span class="aq-fact" title="Такая рыба одна на канал">✨ уникальная</span>');
         }
         if (fish.fishType) {
             const typeKey = String(fish.fishType).toLowerCase();
             const effect = FISH_TYPE_EFFECTS[typeKey];
-            facts.push(`<span title="Как рыба ведёт себя в аквариуме и что даёт аквариуму">🌊 ${esc(FISH_TYPE_LABELS[fish.fishType] || fish.fishType)}${effect ? ` · ${esc(effect.label)}` : ''}</span>`);
+            facts.push(`<span class="aq-fact" title="Как рыба ведёт себя в аквариуме и что даёт аквариуму">🌊 ${esc(FISH_TYPE_LABELS[fish.fishType] || fish.fishType)}${effect ? ` · ${esc(effect.label)}` : ''}</span>`);
         }
         if (source === 'aquarium') {
             /* Жемчуг этой рыбы в час: база, свет, хранители и сытость. */
@@ -516,12 +524,11 @@ export function createAquariumTab(app) {
                 : (fish.stage >= 2
                     ? 'Жемчуг в час от этой рыбы: редкость, тип, трофей, свет, хранители и поправка на сытость'
                     : 'Жемчуг дают только взрослые рыбы');
-            facts.push(`<span title="${title}">💎 ${rate(pearls)}/ч</span>`);
+            facts.push(`<span class="aq-fact" title="${title}">💎 ${rate(pearls)}/ч</span>`);
         }
 
-        if (source === 'aquarium' && fish.locked && fish.addedAt) {
-            const until = new Date(new Date(fish.addedAt).getTime() + 12 * 60 * 60 * 1000).toISOString();
-            facts.push(`<span class="aq-fish-lock" title="Нельзя выловить 12 часов после запуска">🔒 до ${esc(formatDateTime(until))} · ${esc(formatTimeLeft(until))}</span>`);
+        if (source === 'aquarium' && lockedUntil) {
+            facts.push(`<span class="aq-fact aq-fish-lock" title="${esc(lockedText)}">🔒 до ${esc(formatDateTime(lockedUntil))} · ${esc(formatTimeLeft(lockedUntil))}</span>`);
         }
 
         /* Фора за вес видна в тексте, чтобы 5 кормлений и «взрослая» не спорили. */
@@ -539,13 +546,37 @@ export function createAquariumTab(app) {
                 data-drag-id="${esc(fish.id)}"
                 data-aquarium-locked="${fish.locked ? '1' : '0'}"
                 tabindex="0">
-            <img class="aquarium-thumb aq-fish-thumb" data-src="${esc(fishImageUrl({ ...(itemMeta(fish.itemId) || {}), id: fish.itemId }))}" alt="" loading="lazy" draggable="false">
-            <div class="aq-fish-body">
-                <div class="aq-fish-top">
-                    <span class="aq-fish-name">${esc(fish.name)}</span>
-                    <span class="aq-fish-rarity" style="--rarity-color:${rarityMeta.color}">${rarityMeta.icon} ${esc(RARITY_LABELS[fish.rarity] || fish.rarity)}</span>
-                    <span class="aq-fish-code" title="Номер строки и id вида">#${esc(fish.id)} · ${esc(fish.itemId)}</span>
+            <div class="aq-fish-head">
+                <img class="aquarium-thumb aq-fish-thumb" data-src="${esc(fishImageUrl({ ...(itemMeta(fish.itemId) || {}), id: fish.itemId }))}" alt="" loading="lazy" draggable="false">
+                <div class="aq-fish-id">
+                    <div class="aq-fish-top">
+                        <span class="aq-fish-name" title="${esc(fish.name)}">${esc(fish.name)}</span>
+                        <span class="aq-fish-rarity" style="--rarity-color:${rarityMeta.color}">${rarityMeta.icon} ${esc(RARITY_LABELS[fish.rarity] || fish.rarity)}</span>
+                    </div>
+                    <span class="aq-fish-code" title="Номер строки и id вида: #${esc(fish.id)} · ${esc(fish.itemId)}">#${esc(fish.id)} · ${esc(fish.itemId)}</span>
                 </div>
+                <span class="aq-fish-actions">
+                    ${source === 'aquarium' && !fish.isTrophy ? `<button class="aquarium-row-action aquarium-feed" type="button"
+                        data-aquarium-feed="${esc(fish.id)}"
+                        title="${canFeed ? `Покормить за ${feedCost} планктона` : `Нужно ${feedCost} планктона`}"
+                        aria-label="Покормить рыбу"
+                        ${canFeed ? '' : 'disabled'}
+                        draggable="false">🍤</button>` : ''}
+                    ${source === 'bag' ? `<button class="aquarium-row-action aquarium-sell" type="button"
+                        data-aquarium-sell="${esc(fish.id)}"
+                        title="Продать за ${fmt(fish.price)} золота"
+                        aria-label="Продать рыбу"
+                        draggable="false">💰</button>` : ''}
+                    <button class="aquarium-row-action" type="button"
+                        data-aquarium-action="${action}"
+                        data-aquarium-id="${esc(fish.id)}"
+                        title="${fish.locked ? lockedText : (aquariumFull ? 'В аквариуме нет места' : aria)}"
+                        aria-label="${fish.locked ? lockedText : (aquariumFull ? 'В аквариуме нет места' : aria)}"
+                        ${fish.locked || aquariumFull ? 'disabled' : ''}
+                        draggable="false">${action === 'add' ? (aquariumFull ? '⛔' : '+') : (fish.locked ? '🔒' : '×')}</button>
+                </span>
+            </div>
+            <div class="aq-fish-body">
                 <div class="aq-fish-facts">${facts.join('')}</div>
                 ${fish.isTrophy ? '' : `<div class="aq-fish-growth">
                     <span class="aq-phases">${phases}</span>
@@ -553,26 +584,6 @@ export function createAquariumTab(app) {
                 </div>
                 <span class="aq-fish-bar" title="Прогресс до следующего размера"><i style="width:${stageProgress(fish.meals, fish.stage, fish.weightStage)}%"></i></span>`}
             </div>
-            <span class="aq-fish-actions">
-                ${source === 'aquarium' && !fish.isTrophy ? `<button class="aquarium-row-action aquarium-feed" type="button"
-                    data-aquarium-feed="${esc(fish.id)}"
-                    title="${canFeed ? `Покормить за ${feedCost} планктона` : `Нужно ${feedCost} планктона`}"
-                    aria-label="Покормить рыбу"
-                    ${canFeed ? '' : 'disabled'}
-                    draggable="false">🍤</button>` : ''}
-                ${source === 'bag' ? `<button class="aquarium-row-action aquarium-sell" type="button"
-                    data-aquarium-sell="${esc(fish.id)}"
-                    title="Продать за ${fmt(fish.price)} золота"
-                    aria-label="Продать рыбу"
-                    draggable="false">💰</button>` : ''}
-                <button class="aquarium-row-action" type="button"
-                    data-aquarium-action="${action}"
-                    data-aquarium-id="${esc(fish.id)}"
-                    title="${fish.locked ? 'Заблокирована на 12 часов после добавления в аквариум' : (aquariumFull ? 'В аквариуме нет места' : aria)}"
-                    aria-label="${fish.locked ? 'Заблокирована на 12 часов' : (aquariumFull ? 'В аквариуме нет места' : aria)}"
-                    ${fish.locked || aquariumFull ? 'disabled' : ''}
-                    draggable="false">${action === 'add' ? (aquariumFull ? '⛔' : '+') : (fish.locked ? '🔒' : '×')}</button>
-            </span>
         </li>`;
     }
 
