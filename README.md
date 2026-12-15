@@ -224,6 +224,7 @@ python -m http.server 4173
 
 | Команда | Что делает | Пишет |
 | :--- | :--- | :--- |
+| `node scripts/check-versions.mjs [--base <ref>]` | Проверяет версии `?v=` в `index.html`: если изменился файл за ключом (`assets/app.js` и все `assets/modules/**` за `app.js?v=`, `assets/style.css`, `assets/aquarium/main.js` и другие адреса с `?v=` — сам файл), версия должна вырасти. Сравнивает базу (`--base`, `CHECK_BASE`, `GITHUB_BASE_REF`, `origin/main`, `HEAD~1`) с рабочей копией. В CI шаг `checks.yml`. Код 1 при расхождении. | Ничего |
 | `node scripts/check-docs.mjs [--help]` | Проверяет, что раздел «Скрипты» перечисляет все `scripts/*.mjs`, а таблица миграций — все SQL-файлы в правильном порядке. Код 1 при расхождении. | Ничего |
 | `node scripts/check-contract.mjs [--help]` | Проверяет контракт без браузера и базы: каждый `rpc('x')`/`.from('y')` из `assets/app.js` и `assets/modules/**` есть в `supabase/*.sql`, все SQL-файлы перечислены в `supabase/README.md`, в `config.js` числовой `schemaVersion`, `assets/contract.js` на месте и (по заголовку) не правился руками. Код 1 при ошибке. | Ничего |
 | `node scripts/migrate.mjs --status` | Показывает, сколько шагов применено и сколько ждёт (без списка имён; предупреждает о файлах из `migration_order`, которых нет на диске). Берёт `DATABASE_URL` из окружения или `.env` (бота либо кабинета). | Выполняет `00_schema_migrations.sql`: создаёт/обновляет таблицы учёта и функции, отмечает шаг 00 |
