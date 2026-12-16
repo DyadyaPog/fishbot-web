@@ -183,14 +183,12 @@ export function createCollectionTab(app) {
            виды приходят числом, без имён, редкости и картинок. */
         let fishList = [];
         let total = 0;
-        let lockedCount = 0;
         if (state.demo) {
             fishList = DEMO_FISH || [];
             total = fishList.length;
         } else {
             fishList = [...details.values()];
             total = Math.max(0, Number(channel && channel.fishTotal) || fishList.length);
-            lockedCount = Math.max(0, total - fishList.length);
         }
 
         // Группировка по редкости.
@@ -202,15 +200,22 @@ export function createCollectionTab(app) {
             groups.get(r).push(fish);
         });
 
-        const caughtCount = state.demo
-            ? fishList.filter((f) => caught.has(String(f.id))).length
-            : fishList.length;
+        const caughtCount = fishList.filter((f) => caught.has(String(f.id))).length;
         const totalKnown = state.demo || !(channel && channel.fishTotalError);
         if (progress) {
             progress.textContent = totalKnown
                 ? `${caughtCount} / ${total} поймано`
                 : `${caughtCount} поймано`;
         }
+
+        const lockedCard = (color) => `
+            <div class="collection-card locked" style="--rarity-color:${color}; border-left-color:${color}">
+                <div class="collection-img-wrap silhouette">
+                    <span class="collection-q">????</span>
+                </div>
+                <div class="collection-name">????</div>
+            </div>
+        `;
 
         const rarityTotals = channel && channel.fishRarityTotals instanceof Map
             ? channel.fishRarityTotals
@@ -220,9 +225,7 @@ export function createCollectionTab(app) {
             .map((rarityKey) => {
                 const items = groups.get(rarityKey) || [];
                 const rarityTotal = Math.max(items.length, Number(rarityTotals.get(rarityKey)) || 0);
-                const rarityCaught = state.demo
-                    ? items.filter((f) => caught.has(String(f.id))).length
-                    : items.length;
+                const rarityCaught = items.filter((f) => caught.has(String(f.id))).length;
                 const rarityInfo = RARITY[rarityKey] || RARITY.common;
                 const label = RARITY_LABELS[rarityKey] || rarityKey;
                 const caughtCards = items.map((fish) => {
@@ -248,25 +251,11 @@ export function createCollectionTab(app) {
                             </div>
                         `;
                     }
-                    return `
-                        <div class="collection-card locked" style="--rarity-color:${rarityInfo.color}; border-left-color:${rarityInfo.color}">
-                            <div class="collection-img-wrap silhouette">
-                                <span class="collection-q">????</span>
-                            </div>
-                            <div class="collection-name">????</div>
-                        </div>
-                    `;
+                    return lockedCard(rarityInfo.color);
                 }).join('');
                 /* Не пойманные виды этого редкости — среди пойманных, с вопросиками. */
-                const uncaughtHere = state.demo ? 0 : Math.max(0, rarityTotal - items.length);
-                const lockedCards = Array.from({ length: uncaughtHere }, () => `
-                    <div class="collection-card locked" style="--rarity-color:${rarityInfo.color}; border-left-color:${rarityInfo.color}">
-                        <div class="collection-img-wrap silhouette">
-                            <span class="collection-q">????</span>
-                        </div>
-                        <div class="collection-name">????</div>
-                    </div>
-                `).join('');
+                const uncaughtHere = Math.max(0, rarityTotal - items.length);
+                const lockedCards = Array.from({ length: uncaughtHere }, () => lockedCard(rarityInfo.color)).join('');
                 const cards = caughtCards + lockedCards;
                 return `
                     <div class="collection-frame" style="--rarity-color:${rarityInfo.color}">
@@ -282,38 +271,7 @@ export function createCollectionTab(app) {
                 `;
             }).join('');
 
-        /* Остаток не пойманных видов без редкости (ошибка/неполные данные) —
-           показываем отдельным блоком со знаками вопроса, чтобы не терять счёт. */
-        let distributed = 0;
-        RARITY_ORDER.forEach((r) => {
-            const items = groups.get(r) || [];
-            const rarityTotal = Math.max(items.length, Number(rarityTotals.get(r)) || 0);
-            distributed += Math.max(0, rarityTotal - items.length);
-        });
-        const leftover = state.demo ? 0 : Math.max(0, lockedCount - distributed);
-        const leftoverHtml = leftover > 0
-            ? `
-                <div class="collection-frame" style="--rarity-color:var(--text-dim)">
-                    <button type="button" class="collection-frame-header collection-toggle" data-collection-toggle="other-uncaught" aria-expanded="true" title="Свернуть / развернуть">
-                        <span class="collection-frame-title-wrap">
-                            <span class="collection-frame-title" style="color:var(--text-dim)">Другие</span>
-                            <span class="collection-toggle-arrow" aria-hidden="true">▾</span>
-                        </span>
-                        <span class="collection-frame-count">${leftover}</span>
-                    </button>
-                    <div class="collection-grid" data-collection-body="other-uncaught">${Array.from({ length: leftover }, () => `
-                        <div class="collection-card locked" style="--rarity-color:var(--text-dim); border-left-color:var(--text-dim)">
-                            <div class="collection-img-wrap silhouette">
-                                <span class="collection-q">????</span>
-                            </div>
-                            <div class="collection-name">????</div>
-                        </div>
-                    `).join('')}</div>
-                </div>
-            `
-            : '';
-
-        framesContainer.innerHTML = framesHtml + leftoverHtml || '<div class="empty-state">Коллекция пуста</div>';
+        framesContainer.innerHTML = framesHtml || '<div class="empty-state">Коллекция пуста</div>';
         bindCollectionToggles();
         initCollectionImages();
     }
