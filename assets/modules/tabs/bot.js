@@ -264,5 +264,48 @@ export function createBotTab(app) {
     }
 
 
-    return { BOT_STATUS, startBadgeAuthorization, BADGE_RESULTS, finishBadgeAuthorization, loadBotChannel, loadBotStatus, renderBotStatus, refreshBotChannel, renderBotChannel, botChannelAction };
+    function subscribeBotChannel() {
+        if (!SUPABASE_READY || !client || state.demo || !state.session || state.botChannelChannel) return;
+        if (!state.userId) return;
+        try {
+            state.botChannelChannel = client
+                .channel('bot-channel')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'channels', filter: `id=eq.${state.userId}` }, () => {
+                    refreshBotChannel();
+                })
+                .subscribe();
+        } catch (error) {
+            console.warn('bot channel realtime:', shortError(error));
+        }
+    }
+
+    function unsubscribeBotChannel() {
+        if (state.botChannelChannel && client) {
+            try { client.removeChannel(state.botChannelChannel); } catch (e) { /* приватный режим */ }
+        }
+        state.botChannelChannel = null;
+    }
+
+    function subscribeBotHeartbeat() {
+        if (!SUPABASE_READY || !client || state.demo || !state.session || state.botHeartbeatChannel) return;
+        try {
+            state.botHeartbeatChannel = client
+                .channel('bot-heartbeat')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'bot_heartbeat' }, () => {
+                    loadBotStatus().then(renderBotStatus);
+                })
+                .subscribe();
+        } catch (error) {
+            console.warn('bot heartbeat realtime:', shortError(error));
+        }
+    }
+
+    function unsubscribeBotHeartbeat() {
+        if (state.botHeartbeatChannel && client) {
+            try { client.removeChannel(state.botHeartbeatChannel); } catch (e) { /* приватный режим */ }
+        }
+        state.botHeartbeatChannel = null;
+    }
+
+    return { BOT_STATUS, startBadgeAuthorization, BADGE_RESULTS, finishBadgeAuthorization, loadBotChannel, loadBotStatus, renderBotStatus, refreshBotChannel, renderBotChannel, botChannelAction, subscribeBotChannel, unsubscribeBotChannel, subscribeBotHeartbeat, unsubscribeBotHeartbeat };
 }

@@ -299,6 +299,10 @@ const state = {
     shopMinutes: 0,
     /* Realtime-канал shop_state: подписка живёт до выхода из аккаунта. */
     shopChannel: null,
+    /* Realtime-канал channels: статус бота на своём канале. */
+    botChannelChannel: null,
+    /* Realtime-канал bot_heartbeat: сигнал «бот жив». */
+    botHeartbeatChannel: null,
     /* Объявления: список активных и realtime-канал. */
     announcements: [],
     announcementChannel: null,
@@ -642,10 +646,6 @@ async function loadPlayer() {
         if (claim.error) throw claim.error;
         state.userId = claim.data == null ? null : String(claim.data);
 
-        /* Статус бота на своём канале. Ошибка RPC не ломает кабинет:
-           миграция 46 может быть ещё не применена. */
-        await refreshBotChannel();
-
         /* Справочник items обновляем при авторизации (триггер). */
         await loadItemsCatalog(true);
 
@@ -686,6 +686,11 @@ async function loadPlayer() {
             : (state.channels[0] ? state.channels[0].id : null);
 
         if (state.channelId) await loadChannel(state.channelId);
+
+        /* Статус бота на своём канале + подписка на изменения. */
+        await refreshBotChannel();
+        subscribeBotChannel();
+        subscribeBotHeartbeat();
 
         /* Магазин: окно артефактов из базы + подписка на его открытие. */
         await loadShopState();
@@ -1496,12 +1501,13 @@ async function logout() {
 
     unsubscribeShopState();
     unsubscribeAnnouncements();
+    unsubscribeBotChannel();
+    unsubscribeBotHeartbeat();
 
     if (shopTicker) {
         clearInterval(shopTicker);
         shopTicker = null;
     }
-    shopPollAt = 0;
 
     state.session = false;
     state.loaded = false;
@@ -1511,6 +1517,9 @@ async function logout() {
     state.channelId = null;
     state.username = '';
     state.botChannel = null;
+    state.botChannelChannel = null;
+    state.botHeartbeatChannel = null;
+    state.botSeenAt = null;
     state.shopState = new Map();
     state.shopAnnounced = new Map();
     state.shopWasOpen = false;
@@ -1764,12 +1773,6 @@ document.addEventListener('visibilitychange', () => {
         refreshBotChannel();
     });
 
-    /* Бот пишет сигнал раз в две минуты: статус перечитываем без перезагрузки страницы. */
-    setInterval(() => {
-        if (document.visibilityState === 'hidden') return;
-        loadBotStatus().then(renderBotStatus);
-    }, 60 * 1000);
-
     window.addEventListener('resize', scheduleCatchesMinHeight);
     if (document.fonts && document.fonts.ready) {
         document.fonts.ready.then(scheduleCatchesMinHeight);
@@ -1804,6 +1807,10 @@ function boot() {
 function startBadgeAuthorization(...args) { return app.startBadgeAuthorization(...args); }
 function finishBadgeAuthorization(...args) { return app.finishBadgeAuthorization(...args); }
 function loadBotStatus(...args) { return app.loadBotStatus(...args); }
+function subscribeBotChannel(...args) { return app.subscribeBotChannel(...args); }
+function unsubscribeBotChannel(...args) { return app.unsubscribeBotChannel(...args); }
+function subscribeBotHeartbeat(...args) { return app.subscribeBotHeartbeat(...args); }
+function unsubscribeBotHeartbeat(...args) { return app.unsubscribeBotHeartbeat(...args); }
 function renderBotStatus(...args) { return app.renderBotStatus(...args); }
 function refreshBotChannel(...args) { return app.refreshBotChannel(...args); }
 function renderBotChannel(...args) { return app.renderBotChannel(...args); }
@@ -1837,7 +1844,6 @@ function ensureShopItems(...args) { return app.ensureShopItems(...args); }
 function openShopTab(...args) { return app.openShopTab(...args); }
 function buyShopItem(...args) { return app.buyShopItem(...args); }
 function shopTicker(...args) { return app.shopTicker(...args); }
-function shopPollAt(...args) { return app.shopPollAt(...args); }
 function startShopTicker(...args) { return app.startShopTicker(...args); }
 function updateFeedbackCounter(...args) { return app.updateFeedbackCounter(...args); }
 function renderFeedback(...args) { return app.renderFeedback(...args); }

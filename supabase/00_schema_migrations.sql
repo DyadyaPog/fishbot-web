@@ -108,7 +108,8 @@ insert into public.migration_order (idx, filename) values
     (89, '89_fish_details_private.sql'),
     (90, '90_fish_catalog_private.sql'),
     (91, '91_hidden_player_unique.sql'),
-    (92, '92_hidden_player_guard.sql')
+    (92, '92_hidden_player_guard.sql'),
+    (93, '93_realtime_bot_status.sql')
 on conflict (idx) do update set filename = excluded.filename;
 
 -- Шаги, которых больше нет: их содержимое перенесено в более поздние файлы

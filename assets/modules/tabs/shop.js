@@ -614,9 +614,9 @@ export function createShopTab(app) {
     }
 
     /* Обратный отсчёт окна: секунды обновляют подписи, закрытие — перерисовку.
-       Опрос раз в минуту страхует Realtime при обрыве связи. */
+       Опрос базы убран: окно приходит по Realtime, при возврате на вкладку —
+       через visibilitychange. */
     let shopTicker = null;
-    let shopPollAt = 0;
 
     function startShopTicker() {
         if (shopTicker) return;
@@ -636,13 +636,9 @@ export function createShopTab(app) {
                 renderArtifactShop();
             }
 
-            if (Date.now() > shopPollAt) {
-                shopPollAt = Date.now() + 60 * 1000;
-                loadShopState();
-            }
         }, 1000);
     }
 
 
-    return { artifactShopUntil, isArtifactShopOpen, shopMinutesLeft, applyShopState, loadShopState, subscribeShopState, unsubscribeShopState, isAnnouncementActive, loadAnnouncements, subscribeAnnouncements, unsubscribeAnnouncements, startAnnouncementTimer, stopAnnouncementTimer, renderAnnouncements, handleShopStateChange, renderShopNav, renderShopAlert, shopItemsFor, shopKindDetails, ownedArtifactTypes, shopOwnedEquipment, shopBlockReason, renderShopCard, renderShopPages, renderShopBalance, renderShop, renderArtifactShop, loadShopItems, shopRequestInFlight, ensureShopItems, openShopTab, buyShopItem, shopTicker, shopPollAt, startShopTicker };
+    return { artifactShopUntil, isArtifactShopOpen, shopMinutesLeft, applyShopState, loadShopState, subscribeShopState, unsubscribeShopState, isAnnouncementActive, loadAnnouncements, subscribeAnnouncements, unsubscribeAnnouncements, startAnnouncementTimer, stopAnnouncementTimer, renderAnnouncements, handleShopStateChange, renderShopNav, renderShopAlert, shopItemsFor, shopKindDetails, ownedArtifactTypes, shopOwnedEquipment, shopBlockReason, renderShopCard, renderShopPages, renderShopBalance, renderShop, renderArtifactShop, loadShopItems, shopRequestInFlight, ensureShopItems, openShopTab, buyShopItem, shopTicker, startShopTicker };
 }
