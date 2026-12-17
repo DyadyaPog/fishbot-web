@@ -120,6 +120,7 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 90 | `90_fish_catalog_private.sql` | `items_public` больше не содержит рыб: имя, редкость и картинка приходят только для пойманных видов; `fish_species_total` отдаёт общее число видов, `fish_species_rarity_totals` — число по редкостям |
 | 91 | `91_hidden_player_unique.sql` | одна копия вида тайной рыбы на игрока: `fish_prepare` возвращает ещё `player_item_counts` (`{"iuy_tail": 1}`) — число по `inventory` и `aquarium` самого игрока; предел канала из шага 86 не меняется |
 | 92 | `92_hidden_player_guard.sql` | защита в базе: триггеры на `inventory` и `aquarium` не дают записать вторую копию тайной рыбы игроку (ошибка `23505`), даже в обход бота; перенос той же рыбы между таблицами разрешён по `origin_event_id` + `created_at`, стак тайной рыбы запрещён |
+| 93 | `93_realtime_bot_status.sql` | статус бота и сигнал «бот жив» приходят в кабинет по Realtime: чтение своих каналов, поля статуса и `bot_heartbeat`, публикация `channels` и `bot_heartbeat` в Realtime |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -198,6 +199,7 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 90_fish_catalog_private.sql
 91_hidden_player_unique.sql
 92_hidden_player_guard.sql
+93_realtime_bot_status.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен
