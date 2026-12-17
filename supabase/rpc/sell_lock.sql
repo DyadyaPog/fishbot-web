@@ -106,7 +106,6 @@ begin
     select i.id,
            case
                when it.rarity = 'hidden' then null
-               when i.meta->>'sell_locked' = 'true' then null
                else sell_price_of(i.item_id, i.item_type, i.meta, i.quantity, i.created_at)
            end,
            case
@@ -122,7 +121,7 @@ begin
 end $$;
 
 comment on function inventory_sell_prices(bigint, bigint) is
-    'Цены продажи предметов игрока на канале для кабинета и !bag. Тайная и заблокированная рыба не продаётся, артефакты без окна полного возврата.';
+    'Цены продажи предметов игрока на канале для кабинета и !bag. Тайная рыба не продаётся, заблокированная рыба остаётся с ценой, артефакты без окна полного возврата.';
 
 revoke all on function inventory_sell_prices(bigint, bigint) from public, anon;
 grant execute on function inventory_sell_prices(bigint, bigint) to authenticated, service_role;

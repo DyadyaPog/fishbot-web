@@ -674,9 +674,7 @@ export function createInventoryTab(app) {
         }
 
         item.sell_locked = next;
-        /* Цену продажи снова считает база: у рыбы с замком её нет. */
-        if (next) item.sell_price = null;
-        else await attachSellPrices(channel, channel.id);
+        /* Цена рыбы не меняется: замок только запрещает продажу. */
         renderInventory();
         toast(next ? `Рыба заблокирована для продажи: ${item.name}` : `Замок снят: ${item.name}`);
     }
