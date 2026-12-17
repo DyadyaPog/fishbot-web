@@ -554,6 +554,9 @@ function mapInventoryRow(row) {
         sell_price: null,
         quantity: Number(row.quantity) || 1,
         is_equipped: Boolean(row.is_equipped),
+        /* Замок продажи: рыба с закрытым замком не продаётся.
+           Флаг лежит в meta и переезжает вместе с рыбой в аквариум. */
+        sell_locked: String(rawMeta.sell_locked) === 'true',
         /* Вес и прогресс рыбы: в инвентаре они лежат в meta, но карточке аквариума
            нужны отдельными полями — иначе их пришлось бы разбирать из строки. */
         weight: firstNumber(row.weight, rawMeta.weight),
@@ -1683,6 +1686,12 @@ function bind() {
     });
 
     document.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-action="toggle-sell-lock"]');
+        if (!button || button.disabled) return;
+        toggleSellLock(button.dataset.id);
+    });
+
+    document.addEventListener('click', (event) => {
         const button = event.target.closest('[data-action="sell-all-loot"]');
         if (!button || button.disabled) return;
         sellAllLoot();
@@ -1810,6 +1819,7 @@ function setFilter(...args) { return app.setFilter(...args); }
 function changeEquipment(...args) { return app.changeEquipment(...args); }
 function cleanseCursedArtifact(...args) { return app.cleanseCursedArtifact(...args); }
 function sellItem(...args) { return app.sellItem(...args); }
+function toggleSellLock(...args) { return app.toggleSellLock(...args); }
 function sellAllLoot(...args) { return app.sellAllLoot(...args); }
 function isArtifactShopOpen(...args) { return app.isArtifactShopOpen(...args); }
 function shopMinutesLeft(...args) { return app.shopMinutesLeft(...args); }

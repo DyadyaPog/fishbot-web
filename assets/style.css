@@ -1680,6 +1680,38 @@ td { padding: 1rem 1.25rem; border-bottom: 1px solid var(--glass-border); font-s
     align-items: center;
 }
 
+/* Замок продажи на карточке рыбы: открытый — продажа разрешена,
+   закрытый — запрещена до снятия замка. */
+.inv-lock {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.5rem;
+    padding: 0.7rem 0.65rem;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--glass-border);
+    border-radius: 10px;
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.inv-lock:hover {
+    border-color: var(--glass-border-hover);
+    background: rgba(255, 255, 255, 0.09);
+}
+
+.inv-lock.is-locked {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: #fca5a5;
+}
+
+.inv-lock.is-locked:hover {
+    background: rgba(239, 68, 68, 0.2);
+}
+
 .empty-state {
     color: var(--text-dim);
     padding: 2.5rem 1rem;

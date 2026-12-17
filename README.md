@@ -14,7 +14,7 @@ Twitch: зритель видит свой баланс, уровень и ул�
 | Раздел | Что показывает | Откуда данные |
 |---|---|---|
 | Профиль | Баланс, уровень, полоса опыта до следующего уровня, последние уловы, активные баффы расходников | `players`, `catches`, `player_buffs`, `player_catch_history` |
-| Инвентарь | Все предметы игрока: тип, редкость, количество, прочность; фильтры по типу и редкости, поиск по названию; продажа | `inventory`, `items_public`, RPC `inventory_sell_prices` / `sell_item` |
+| Инвентарь | Все предметы игрока: тип, редкость, количество, прочность; фильтры по типу и редкости, поиск по названию; продажа; замок продажи на рыбе | `inventory`, `items_public`, RPC `inventory_sell_prices` / `sell_item` / `set_sell_locked` |
 | Экипировка | Слоты удочки, лески, крючка и наживки — надеть и снять можно прямо на сайте | RPC `equip_item` / `unequip_item` |
 | Магазин | Витрина снаряжения по шести страницам редкости | RPC `shop_items` |
 | Артефакты | Отдельный магазин артефактов: страницы по редкости, диапазоны статов, метка занятого типа; покупка, пока бот открыл окно | RPC `shop_items`, `buy_artifact` |
@@ -121,7 +121,7 @@ fishBot-web/
   привязаны к каналу, поэтому один игрок может иметь разные балансы, уровни и инвентари
   на разных каналах.
 - RPC, которые вызывает кабинет: `claim_profile`, `shop_items`, `buy_item`,
-  `buy_artifact`, `inventory_sell_prices`, `sell_item`, `cleanse_artifact`,
+  `buy_artifact`, `inventory_sell_prices`, `sell_item`, `set_sell_locked`, `cleanse_artifact`,
   `equip_item`, `unequip_item`, `request_chances_refresh`, `my_caught_fish_stats`,
   `fish_species_total`, `fish_species_rarity_totals`, `my_bot_channel`, `request_bot_channel`, `disable_bot_channel`,
   `submit_player_feedback`, `bot_heartbeat`.

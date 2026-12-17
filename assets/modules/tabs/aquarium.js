@@ -271,7 +271,8 @@ export function createAquariumTab(app) {
             next: mealsToNext(meals, stage, weightStage),
             caughtAt: row.caughtAt || row.createdAt || row.created_at || null,
             addedAt: row.addedAt || null,
-            locked: source === 'aquarium' && Boolean(row.locked)
+            locked: source === 'aquarium' && Boolean(row.locked),
+            sellLocked: source === 'bag' && Boolean(row.sell_locked)
         };
     }
 
@@ -564,9 +565,10 @@ export function createAquariumTab(app) {
                         draggable="false">🍤</button>` : ''}
                     ${source === 'bag' ? `<button class="aquarium-row-action aquarium-sell" type="button"
                         data-aquarium-sell="${esc(fish.id)}"
-                        title="Продать за ${fmt(fish.price)} золота"
-                        aria-label="Продать рыбу"
-                        draggable="false">💰</button>` : ''}
+                        title="${fish.sellLocked ? 'Рыба заблокирована для продажи: снимите замок в инвентаре' : `Продать за ${fmt(fish.price)} золота`}"
+                        aria-label="${fish.sellLocked ? 'Рыба заблокирована для продажи' : 'Продать рыбу'}"
+                        ${fish.sellLocked ? 'disabled' : ''}
+                        draggable="false">${fish.sellLocked ? '🔒' : '💰'}</button>` : ''}
                     <button class="aquarium-row-action" type="button"
                         data-aquarium-action="${action}"
                         data-aquarium-id="${esc(fish.id)}"

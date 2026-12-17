@@ -41,6 +41,9 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 (`create or replace`): правка `buy_item` или `sell_all_loot` больше не требует
 нового номера. Правило «применённый файл не переписываем» остаётся для шагов
 `NN_*.sql`; функции же перечитываются из `rpc/` при каждом `db:migrate`.
+Например, `rpc/sell_lock.sql` — замок продажи рыбы (`meta.sell_locked`,
+`set_sell_locked`) и проверка замка в `sell_item`, `sell_all_loot`
+и `inventory_sell_prices`.
 
 ## Порядок
 

@@ -447,10 +447,13 @@ export function createInventoryTab(app) {
 
         const sellTitle = isHidden
             ? 'Тайную рыбу продать нельзя'
-            : (item.is_equipped
-                ? 'Сначала снимите предмет'
-                : (item.cursed ? 'Проклятый артефакт продать нельзя' : 'Продать предмет'));
-        const sellButton = `<button class="btn-admin" data-action="sell" data-id="${esc(id)}"${item.is_equipped || item.cursed || isHidden ? ' disabled' : ''} title="${sellTitle}">Продать</button>`;
+            : (item.sell_locked
+                ? 'Рыба заблокирована для продажи. Снимите замок.'
+                : (item.is_equipped
+                    ? 'Сначала снимите предмет'
+                    : (item.cursed ? 'Проклятый артефакт продать нельзя' : 'Продать предмет')));
+        const sellDisabled = item.is_equipped || item.cursed || isHidden || item.sell_locked;
+        const sellButton = `<button class="btn-admin" data-action="sell" data-id="${esc(id)}"${sellDisabled ? ' disabled' : ''} title="${sellTitle}">Продать</button>`;
         const cleanseButton = item.item_type === 'ARTIFACT' && item.cursed
             ? `<button class="btn-admin primary" data-action="cleanse" data-id="${esc(id)}" title="Снять проклятие: свиток очищения или гадалка за монеты">Очистить</button>`
             : '';
@@ -474,6 +477,14 @@ export function createInventoryTab(app) {
         const collectionButton = caughtFish
             ? `<button class="btn-admin" data-action="open-collection-fish" data-fish-id="${esc(String(item.item_id || ''))}" data-fish-name="${esc(String(item.name || ''))}" data-fish-rarity="${esc(String(item.rarity || ''))}" title="Открыть карточку этой рыбы в коллекции">В коллекции</button>`
             : '';
+        /* Замок продажи: открытый — рыбу можно продать, закрытый — нельзя.
+           Подсказка при наведении объясняет, что значит значок. */
+        const lockTitle = item.sell_locked
+            ? 'Замок закрыт: рыба заблокирована для продажи и не продаётся, пока замок не снят. Нажмите, чтобы открыть замок.'
+            : 'Замок открыт: рыба не заблокирована и её можно продать. Нажмите, чтобы закрыть замок и запретить продажу.';
+        const lockButton = caughtFish && !isHidden
+            ? `<button class="inv-lock${item.sell_locked ? ' is-locked' : ''}" type="button" data-action="toggle-sell-lock" data-id="${esc(id)}" aria-pressed="${item.sell_locked ? 'true' : 'false'}" aria-label="${esc(lockTitle)}" title="${esc(lockTitle)}">${item.sell_locked ? '🔒' : '🔓'}</button>`
+            : '';
 
         /* Цена — из RPC inventory_sell_prices, то есть ровно та, что выплатит sell_item. */
         const hasSellPrice = !isHidden && item.sell_price != null && Number.isFinite(Number(item.sell_price));
@@ -488,7 +499,7 @@ export function createInventoryTab(app) {
             : '';
 
                     return `
-                <div class="inv-item${item.is_equipped ? ' equipped' : ''}" style="--rarity-color:${rarity.color}; border-left-color:${rarity.color}">
+                <div class="inv-item${item.is_equipped ? ' equipped' : ''}${item.sell_locked ? ' sell-locked' : ''}" style="--rarity-color:${rarity.color}; border-left-color:${rarity.color}">
                 <div class="inv-head">
                     ${iconHtml}
                     <div class="inv-title">
@@ -508,6 +519,7 @@ export function createInventoryTab(app) {
                 ${item.cursed ? '<div class="inv-cursed">☠️ проклят</div>' : ''}
                 ${uniqueBadge}
                 <div class="inv-actions">
+                    ${lockButton}
                     ${action}
                     ${secondary}
                     ${collectionButton}
@@ -556,7 +568,7 @@ export function createInventoryTab(app) {
 
             const rarity = String(item.rarity || '').toLowerCase();
             if (rarity === 'trash' || rarity === 'hidden') return false;
-            return !item.is_equipped && !item.cursed;
+            return !item.is_equipped && !item.cursed && !item.sell_locked;
         });
     }
 
@@ -630,6 +642,43 @@ export function createInventoryTab(app) {
 
         renderInventory();
         renderLoadout();
+    }
+
+    /* Замок продажи рыбы. В демо — локальный флаг, в базе — RPC
+       set_sell_locked с проверкой владельца строки. */
+    async function toggleSellLock(rawId) {
+        const channel = currentChannel();
+        if (!channel) return;
+
+        const item = channel.inventory.find((entry) => String(entry.id) === String(rawId));
+        if (!item || !isCaughtFish(item)) return;
+
+        const next = !item.sell_locked;
+
+        if (state.demo) {
+            item.sell_locked = next;
+            renderInventory();
+            toast(next ? `Рыба заблокирована для продажи: ${item.name}` : `Замок снят: ${item.name}`);
+            return;
+        }
+        if (!client) return;
+
+        const { error } = await client.rpc('set_sell_locked', {
+            p_inventory_id: Number(item.id),
+            p_locked: next
+        });
+        if (error) {
+            console.error(error);
+            toast(`Не удалось переключить замок: ${shortError(error)}`);
+            return;
+        }
+
+        item.sell_locked = next;
+        /* Цену продажи снова считает база: у рыбы с замком её нет. */
+        if (next) item.sell_price = null;
+        else await attachSellPrices(channel, channel.id);
+        renderInventory();
+        toast(next ? `Рыба заблокирована для продажи: ${item.name}` : `Замок снят: ${item.name}`);
     }
 
     /* После продажи меняются только инвентарь и баланс: не тянем уловы,
@@ -726,6 +775,10 @@ export function createInventoryTab(app) {
         }
         if (String(item.rarity || '').toLowerCase() === 'hidden') {
             toast('Тайную рыбу продать нельзя');
+            return;
+        }
+        if (item.sell_locked) {
+            toast('Рыба заблокирована для продажи. Снимите замок.');
             return;
         }
 
@@ -843,5 +896,5 @@ export function createInventoryTab(app) {
 
     /* Демо-аквариум: те же рыбы, что в коллекции, плюс повторы — видно стаю. */
 
-    return { buffRemaining, renderBuffs, renderLoadout, chancePercent, chanceRow, renderChances, requestChancesRefresh, filteredInventory, formatArtifactEffect, formatArtifactEffects, formatArtifactEffectRange, artifactEffectTooltip, parseModifiers, equipmentModsFor, equipmentModChips, renderItemCard, renderInventory, sellableLoot, updateSellAllButton, renderArtifacts, setFilter, changeEquipment, reloadInventory, cleanseCursedArtifact, sellItem, sellAllLoot };
+    return { buffRemaining, renderBuffs, renderLoadout, chancePercent, chanceRow, renderChances, requestChancesRefresh, filteredInventory, formatArtifactEffect, formatArtifactEffects, formatArtifactEffectRange, artifactEffectTooltip, parseModifiers, equipmentModsFor, equipmentModChips, renderItemCard, renderInventory, sellableLoot, updateSellAllButton, renderArtifacts, setFilter, changeEquipment, toggleSellLock, reloadInventory, cleanseCursedArtifact, sellItem, sellAllLoot };
 }
