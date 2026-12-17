@@ -271,7 +271,7 @@ export function createBotTab(app) {
             state.botChannelChannel = client
                 .channel('bot-channel')
                 .on('postgres_changes', { event: '*', schema: 'public', table: 'channels', filter: `id=eq.${state.userId}` }, () => {
-                    refreshBotChannel();
+                    loadBotChannel().then(renderBotChannel);
                 })
                 .subscribe();
         } catch (error) {

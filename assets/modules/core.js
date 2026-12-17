@@ -58,8 +58,8 @@ const ITEMS_CACHE_KEY = 'fishbot.items.catalog.v5';
 /* Колонки витрины: с шагом 88 добавились данные рыбы. Старый набор нужен,
    пока база не догнала код: карточки останутся без веса и типа. */
 const ITEMS_SELECT = 'id,name,rarity,price,kind,description,image_path,sprite_path,type_modifiers,rarity_modifiers';
-const ITEMS_CACHE_AT_KEY = 'fishbot.items.catalog.at';
-const ITEMS_CACHE_TTL = 60 * 60 * 1000;
+const ITEMS_CACHE_VERSION_KEY = 'fishbot.items.catalog.version';
+const ITEMS_CACHE_VERSION = `${CONFIG.appVersion || ''}:${CONFIG.schemaVersion || ''}:${CONFIG.imagesVersion || ''}`;
 const MAX_CATCHES = 10;
 /* Запасной предел: демо-режим и база без aquarium_capacity. В бою число
    приходит из RPC (база + купленные слоты), константа — из контракта. */
@@ -387,16 +387,12 @@ const currentInventory = () => (currentChannel() || {}).inventory || [];
    Описания и метаданные берутся отсюда, а не отдельными запросами. */
 async function loadItemsCatalog(force) {
     if (!SUPABASE_READY || state.demo) return;
-    const now = Date.now();
-    if (!force && state.itemsCatalogLoaded && state.itemsCatalog.size) {
-        const at = Number(localStorage.getItem(ITEMS_CACHE_AT_KEY) || 0);
-        if (now - at < ITEMS_CACHE_TTL) return;
-    }
+    if (!force && state.itemsCatalogLoaded && state.itemsCatalog.size) return;
     if (!force) {
         try {
             const raw = localStorage.getItem(ITEMS_CACHE_KEY);
-            const at = Number(localStorage.getItem(ITEMS_CACHE_AT_KEY) || 0);
-            if (raw && now - at < ITEMS_CACHE_TTL) {
+            const version = localStorage.getItem(ITEMS_CACHE_VERSION_KEY);
+            if (raw && version === ITEMS_CACHE_VERSION) {
                 const arr = JSON.parse(raw);
                 state.itemsCatalog = new Map((arr || []).map((x) => [String(x.id), {
                     id: String(x.id),
@@ -426,7 +422,7 @@ async function loadItemsCatalog(force) {
         try {
             const arr = [...state.itemsCatalog.entries()].map(([id, v]) => ({ id, ...v }));
             localStorage.setItem(ITEMS_CACHE_KEY, JSON.stringify(arr));
-            localStorage.setItem(ITEMS_CACHE_AT_KEY, String(Date.now()));
+            localStorage.setItem(ITEMS_CACHE_VERSION_KEY, ITEMS_CACHE_VERSION);
         } catch (e) { /* приватный режим */ }
     } catch (error) {
         console.warn('items catalog:', error.message);
@@ -436,7 +432,7 @@ async function loadItemsCatalog(force) {
 function clearItemsCache() {
     state.itemsCatalog = new Map();
     state.itemsCatalogLoaded = false;
-    try { localStorage.removeItem(ITEMS_CACHE_KEY); localStorage.removeItem(ITEMS_CACHE_AT_KEY); } catch (e) {}
+    try { localStorage.removeItem(ITEMS_CACHE_KEY); localStorage.removeItem(ITEMS_CACHE_VERSION_KEY); } catch (e) {}
 }
 
 function itemMeta(id) {
@@ -716,8 +712,6 @@ async function loadPlayer() {
     }
 }
 
-let refundTimer = null;
-
 /* Цены продажи приходят из базы: те же числа, что начислит sell_item. */
 async function attachSellPrices(channel, channelId) {
     if (!client || !Number.isFinite(Number(channelId))) return;
@@ -746,29 +740,6 @@ async function attachSellPrices(channel, channelId) {
         item.refund_ends_at = Number.isFinite(remaining) && remaining > 0 ? Date.now() + remaining : null;
     });
 
-    scheduleRefundRefresh(channel);
-}
-
-/* Окно полного возврата (5 минут) кончается само по себе. Будим кабинет
-   ровно в этот момент, чтобы подпись не разошлась с выплатой. */
-function scheduleRefundRefresh(channel) {
-    if (refundTimer) {
-        clearTimeout(refundTimer);
-        refundTimer = null;
-    }
-    if (!channel) return;
-
-    let next = Infinity;
-    channel.inventory.forEach((item) => {
-        if (!item.refund_ends_at) return;
-        if (item.refund_ends_at > Date.now() && item.refund_ends_at < next) {
-            next = item.refund_ends_at;
-        }
-    });
-    if (next === Infinity) return;
-
-    const delay = Math.max(500, next - Date.now() + 500);
-    refundTimer = setTimeout(refreshSellPrices, delay);
 }
 
 /* Детали одного канала: инвентарь и последние уловы. */
@@ -996,8 +967,7 @@ async function refreshSellPrices(force) {
     /* Не дёргаем RPC на каждое переключение вкладки/фокус: цены уже
        пришли с loadChannel, а окно возврата само разбудит таймер. */
     const last = Number(channel.pricesFetchedAt) || 0;
-    const hasRefund = channel.inventory.some((item) => item.refund_ends_at);
-    if (!force && !hasRefund && Date.now() - last < 30000) return;
+    if (!force && Date.now() - last < 30000) return;
 
     await attachSellPrices(channel, channel.id);
     renderInventory();
@@ -1042,8 +1012,6 @@ function showTab(name) {
         renderCollection();
     } else if (name === 'feedback') {
         renderFeedback();
-    } else if (name === 'inventory' || name === 'artifacts' || name === 'loadout') {
-        refreshSellPrices();
     }
 }
 
@@ -1767,7 +1735,6 @@ function bind() {
     }
 document.addEventListener('visibilitychange', () => {
         if (document.visibilityState !== 'visible') return;
-        refreshSellPrices();
         loadShopState();
         /* Статус бота меняет бот или админ-панель: обновляем при возврате. */
         refreshBotChannel();
@@ -1856,7 +1823,7 @@ function removeAquariumFish(...args) { return app.removeAquariumFish(...args); }
 
 /* Общий объект для вкладок: живые объекты состояния и все хелперы ядра. */
 const app = {};
-Object.assign(app, { CONFIG, CONTRACT, SUPABASE_URL, SUPABASE_ANON_KEY, HAS_SDK, SUPABASE_READY, TWITCH_BADGE_URL, BOT_LOGIN, client, STORAGE_KEY, ITEMS_CACHE_KEY, ITEMS_CACHE_AT_KEY, ITEMS_CACHE_TTL, MAX_CATCHES, AQUARIUM_LIMIT_DEFAULT, FEEDBACK_MIN_CHARS, FEEDBACK_MAX_CHARS, FEEDBACK_MIN_WORDS, IMAGES_VERSION, ITEM_KIND_TO_TYPE, uiType, redirectUrl, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, DEMO_FISH, ITEM_TYPES, DEMO_CHANNELS, state, TITLES, demoAquariumState, RARITY_PAGE_KEYS, SHOP_KIND_DETAILS, DEMO_SHOP, el, esc, plural, clone, currentChannel, currentInventory, loadItemsCatalog, clearItemsCache, itemMeta, toast, setStatus, rememberChannel, savedChannel, formatMoney, relativeTime, formatDateTime, formatTimeLeft, inventoryMetaText, mapInventoryRow, mapAquariumRow, loadPlayer, refundTimer, attachSellPrices, scheduleRefundRefresh, loadChannel, refreshAllData, refreshSellPrices, showTab, renderAuthOnly, renderChannels, selectChannel, renderChip, RARITY_ORDER, IMAGE_CACHE_VERSION_KEY, imageCacheClearPromise, ensureImageCacheVersion, DEMO_FISH_IMAGES, storageUrl, fishImageUrl, showImageFallback, initCollectionImages, initInventoryImages, initAquariumImages, loadAquariumBg, FISH_IMAGE_DB, FISH_IMAGE_STORE, openFishImageDB, getCachedImage, setCachedImage, renderAll, startDemo, toggleDemo, clearSupabaseSessionStorage, logout, handleLogin, startSession, bind });
+Object.assign(app, { CONFIG, CONTRACT, SUPABASE_URL, SUPABASE_ANON_KEY, HAS_SDK, SUPABASE_READY, TWITCH_BADGE_URL, BOT_LOGIN, client, STORAGE_KEY, ITEMS_CACHE_KEY, ITEMS_CACHE_VERSION_KEY, MAX_CATCHES, AQUARIUM_LIMIT_DEFAULT, FEEDBACK_MIN_CHARS, FEEDBACK_MAX_CHARS, FEEDBACK_MIN_WORDS, IMAGES_VERSION, ITEM_KIND_TO_TYPE, uiType, redirectUrl, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, DEMO_FISH, ITEM_TYPES, DEMO_CHANNELS, state, TITLES, demoAquariumState, RARITY_PAGE_KEYS, SHOP_KIND_DETAILS, DEMO_SHOP, el, esc, plural, clone, currentChannel, currentInventory, loadItemsCatalog, clearItemsCache, itemMeta, toast, setStatus, rememberChannel, savedChannel, formatMoney, relativeTime, formatDateTime, formatTimeLeft, inventoryMetaText, mapInventoryRow, mapAquariumRow, loadPlayer, attachSellPrices, loadChannel, refreshAllData, refreshSellPrices, showTab, renderAuthOnly, renderChannels, selectChannel, renderChip, RARITY_ORDER, IMAGE_CACHE_VERSION_KEY, imageCacheClearPromise, ensureImageCacheVersion, DEMO_FISH_IMAGES, storageUrl, fishImageUrl, showImageFallback, initCollectionImages, initInventoryImages, initAquariumImages, loadAquariumBg, FISH_IMAGE_DB, FISH_IMAGE_STORE, openFishImageDB, getCachedImage, setCachedImage, renderAll, startDemo, toggleDemo, clearSupabaseSessionStorage, logout, handleLogin, startSession, bind });
 
 /* Вкладки получают app и складывают в него свои функции. */
 Object.assign(app, createBotTab(app));
