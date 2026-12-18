@@ -182,8 +182,8 @@ fishBot-web/
 ## Картинки рыб
 
 Картинки хранятся в **Supabase Storage**, а не в репозитории: бакеты
-`fish-images-full` (полные карточки рыб), `fish-sprites` (спрайты аквариума) и
-`aquarium` (фон `aquarium_bg.webp`). Локальная папка `assets/fish-images/` удалена
+`fish-images-full` (полные карточки рыб), `treasure-images` (картинки сокровищ),
+`fish-sprites` (спрайты аквариума) и `aquarium` (фон `aquarium_bg.webp`). Локальная папка `assets/fish-images/` удалена
 и больше не используется — не восстанавливайте её.
 
 - Имя файла совпадает с id предмета; путь по умолчанию строится из id,
@@ -206,7 +206,7 @@ fishBot-web/
    `assets/fish-sprites/` (и `assets/aquarium/aquarium_bg.webp` для фона).
    При необходимости пересоберите webp: `node scripts/optimize-images.mjs`.
 2. Загрузите изменённые файлы в Supabase Storage в соответствующие бакеты
-   (`fish-images-full`, `fish-sprites`, `aquarium`). Имена файлов должны совпадать
+   (`fish-images-full`, `treasure-images`, `fish-sprites`, `aquarium`). Имена файлов должны совпадать
    с тем, что лежит в `items_public.image_path` / `sprite_path`.
 3. Поднимите `imagesVersion` в `config.js` (и в workflow/deploy — значение
    инжектится из репозитория). Это сбросит кэш всех браузеров.

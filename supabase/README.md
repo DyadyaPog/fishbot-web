@@ -134,6 +134,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 96 | `96_price_range.sql` | диапазон цены для карточек коллекции: колонки `min_price` и `max_price` в `items`; значения пишет синхронизация каталога бота при старте |
 | 97 | `97_close_treasures_public.sql` | `items_public` больше не содержит сокровищ: данные пойманных сокровищ для коллекции и инвентаря отдаёт `my_collection`, как для рыб |
 | 98 | `98_realtime_player_chances.sql` | шансы улова после `request_chances_refresh` приходят в кабинет по Realtime: `player_chances` добавлена в публикацию `supabase_realtime` вместо опроса каждые 2 секунды |
+| 99 | `99_treasure_image_urls.sql` | `items.image_path` для сокровищ — полный URL картинки по id, как у рыб |
+| 100 | `100_treasure_bucket.sql` | отдельный бакет сокровищ: `items.image_path` смотрит в `treasure-images` вместо `fish-images-full` |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -218,6 +220,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 96_price_range.sql
 97_close_treasures_public.sql
 98_realtime_player_chances.sql
+99_treasure_image_urls.sql
+100_treasure_bucket.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен
@@ -253,7 +257,7 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 `68_sell_all_loot_counters`, `69_sell_all_loot_instance_unique`,
 `70_query_bundles`, `71_sell_items_batch`, `72_command_bundles` и `73_aquarium`;
 дальше идут `75_announcements`, `76_aquarium_lock`, `77_aquarium_limit`,
-`78_unique_occupancy`, `80…98`. Следующий новый шаг берёт `idx` 99.
+`78_unique_occupancy`, `80…100`. Следующий новый шаг берёт `idx` 101.
 
 ## Три ситуации
 

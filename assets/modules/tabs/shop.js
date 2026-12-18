@@ -505,6 +505,9 @@ export function createShopTab(app) {
             : '<div class="empty-state">На этой странице артефактов нет</div>';
     }
 
+    /* Защита от параллельных запросов витрины. */
+    let shopRequestInFlight = false;
+
     /* Весь каталог загружается вместе с окном магазина; force — только после покупки. */
     async function ensureShopItems(force) {
         if (shopRequestInFlight || state.demo || !SUPABASE_READY || !state.channels.length) return;

@@ -909,7 +909,7 @@ function fishImageUrl(item) {
 }
 
 /* Сокровища коллекции: путь из my_collection (assets/treasure-images/<id>.webp)
-   ведёт в Supabase Storage — бакет fish-images-full, как у рыб. */
+   ведёт в Supabase Storage — отдельный бакет treasure-images. */
 const DEMO_TREASURE_IMAGES = {
     common: 'old_coin', uncommon: 'coral_jewel', rare: 'gold_chest',
     epic: 'sunken_crown', legendary: 'ancient_relic', mythic: 'titanic_artifact'
@@ -926,11 +926,11 @@ function treasureImageUrl(item) {
         const name = demoId
             ? (DEMO_TREASURE_IMAGES[demoId[1].toLowerCase()] || 'old_coin')
             : (itemId || 'old_coin');
-        return storageUrl('fish-images-full', `${name}.webp`);
+        return storageUrl('treasure-images', `${name}.webp`);
     }
     let path = item.image_path ? String(item.image_path) : `assets/treasure-images/${itemId}.webp`;
     const fileMatch = /(?:^|[\/])treasure-images[\/]([^\/]+)$/i.exec(path);
-    if (fileMatch) return storageUrl('fish-images-full', fileMatch[1]);
+    if (fileMatch) return storageUrl('treasure-images', fileMatch[1]);
     if (/^https?:/i.test(path) || path.startsWith('/')) return path;
     return `${path}?v=${IMAGES_VERSION}`;
 }
