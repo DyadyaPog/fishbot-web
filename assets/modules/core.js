@@ -327,8 +327,8 @@ const TITLES = {
     profile: 'Профиль',
     inventory: 'Инвентарь',
     artifacts: 'Артефакты',
-    collection: 'Рыбы',
-    treasures: 'Сокровища',
+    collection: 'Коллекция рыб',
+    treasures: 'Коллекция сокровищ',
     aquarium: 'Аквариум',
     shop: 'Магазин',
     loadout: 'Экипировка',
@@ -1240,10 +1240,7 @@ async function logout() {
     unsubscribeBotChannel();
     unsubscribeBotHeartbeat();
 
-    if (shopTicker) {
-        clearInterval(shopTicker);
-        shopTicker = null;
-    }
+    stopShopTicker();
 
     state.session = false;
     state.loaded = false;
@@ -1592,8 +1589,8 @@ function renderShop(...args) { return app.renderShop(...args); }
 function ensureShopItems(...args) { return app.ensureShopItems(...args); }
 function openShopTab(...args) { return app.openShopTab(...args); }
 function buyShopItem(...args) { return app.buyShopItem(...args); }
-function shopTicker(...args) { return app.shopTicker(...args); }
 function startShopTicker(...args) { return app.startShopTicker(...args); }
+function stopShopTicker(...args) { return app.stopShopTicker(...args); }
 function updateFeedbackCounter(...args) { return app.updateFeedbackCounter(...args); }
 function renderFeedback(...args) { return app.renderFeedback(...args); }
 function submitFeedback(...args) { return app.submitFeedback(...args); }

@@ -510,7 +510,7 @@ export function createShopTab(app) {
 
     /* Весь каталог загружается вместе с окном магазина; force — только после покупки. */
     async function ensureShopItems(force) {
-        if (shopRequestInFlight || state.demo || !SUPABASE_READY || !state.channels.length) return;
+        if (shopRequestInFlight || state.demo || !SUPABASE_READY || !client || !state.session || !state.channels.length) return;
         if (!force && state.shopStateLoaded) return;
 
         shopRequestInFlight = true;
@@ -622,6 +622,12 @@ export function createShopTab(app) {
         }, 1000);
     }
 
+    function stopShopTicker() {
+        if (shopTicker) {
+            clearInterval(shopTicker);
+            shopTicker = null;
+        }
+    }
 
-    return { artifactShopUntil, isArtifactShopOpen, shopMinutesLeft, applyShopState, loadShopState, subscribeShopState, unsubscribeShopState, isAnnouncementActive, loadAnnouncements, subscribeAnnouncements, unsubscribeAnnouncements, startAnnouncementTimer, stopAnnouncementTimer, renderAnnouncements, handleShopStateChange, renderShopNav, renderShopAlert, shopItemsFor, shopKindDetails, ownedArtifactTypes, shopOwnedEquipment, shopBlockReason, renderShopCard, renderShopPages, renderShopBalance, renderShop, renderArtifactShop, applyShopItems, shopRequestInFlight, ensureShopItems, openShopTab, buyShopItem, shopTicker, startShopTicker };
+    return { artifactShopUntil, isArtifactShopOpen, shopMinutesLeft, applyShopState, loadShopState, subscribeShopState, unsubscribeShopState, isAnnouncementActive, loadAnnouncements, subscribeAnnouncements, unsubscribeAnnouncements, startAnnouncementTimer, stopAnnouncementTimer, renderAnnouncements, handleShopStateChange, renderShopNav, renderShopAlert, shopItemsFor, shopKindDetails, ownedArtifactTypes, shopOwnedEquipment, shopBlockReason, renderShopCard, renderShopPages, renderShopBalance, renderShop, renderArtifactShop, applyShopItems, shopRequestInFlight, ensureShopItems, openShopTab, buyShopItem, stopShopTicker, startShopTicker };
 }
