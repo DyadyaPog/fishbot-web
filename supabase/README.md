@@ -28,7 +28,7 @@ node scripts/migrate.mjs --dry              # только показать сп
 Локальная база сейчас — Supabase в Docker (`supabase start`): PostgreSQL 17 на
 `127.0.0.1:5432`/`6543`, Studio — `http://127.0.0.1:54323`. Это и есть база сайта:
 кабинет и бот работают с ней же, отдельной рабочей базы нет.
-Read-only проверка без записи — `cd fishBot && npm run db:check` (миграции, ключевые RPC, RLS; секреты не
+Read-only проверка без записи — `cd fishBot && npm run db:check` (миграции, ключевые RPC, RLS и Realtime-публикация; секреты не
 печатает). Даже режим `--status`
 перечитывает `00_schema_migrations.sql` и обновляет `migration_order`, поэтому для
 проверки без записи смотрите `schema_migrations` и `migration_order` обычными
@@ -43,7 +43,15 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 `NN_*.sql`; функции же перечитываются из `rpc/` при каждом `db:migrate`.
 Например, `rpc/sell_lock.sql` — замок продажи рыбы (`meta.sell_locked`,
 `set_sell_locked`) и проверка замка в `sell_item`, `sell_all_loot`
-и `inventory_sell_prices`.
+и `inventory_sell_prices`. `rpc/inventory.sql` — `my_inventory`: инвентарь
+кабинета одним ответом (данные предмета, цена продажи, замок, параметры
+экземпляра) без `items_public` и без второго запроса за ценами.
+`rpc/channel.sql` — `my_channel`: всё состояние канала для вкладок профиля,
+коллекции, аквариума и инвентаря одним ответом. `rpc/shop.sql` — `shop_items`
+и `my_shop`: витрина (весь каталог при `p_rarity = null`) и окно магазина артефактов.
+`rpc/collection.sql` — `my_collection` (пойманные виды рыбы и сокровищ, диапазон цены,
+счётчики по редкостям). `rpc/aquarium_progression.sql` — прогресс, кормление,
+улучшения, покупка мест, обмен жемчуга и перенос рыбы между инвентарём и аквариумом.
 
 ## Порядок
 
@@ -105,7 +113,7 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 73 | `73_aquarium.sql` | аквариум канала: таблица `aquarium` (до 10 рыб, каждая рыба — своя строка без `quantity`, тип поведения лежит в `meta.fish_type`) и RPC `aquarium_add`/`aquarium_remove`/`aquarium_list` (бот) плюс `aquarium_add_item`/`aquarium_remove_item` (кабинет, по `auth.uid()`) — рыба переезжает из инвентаря и обратно одной транзакцией |
 | 75 | `75_announcements.sql` | объявления на канал и общие для всех: таблица `announcements`, RLS, Realtime; активность по времени или до отметки «выполнено» админом; тип/серьёзность `type` (info/notice/warning/critical); сообщение при завершении: `completion_message`, `completion_broadcast_all`, `completion_sent_at` |
 | 76 | `76_aquarium_lock.sql` | 12-часовой кулдаун на рыбу в аквариуме: колонка `added_at`, проверка в `aquarium_remove`/`aquarium_remove_item` (код `locked`) — недавно запущенную рыбу нельзя выловить и пометить |
-| 77 | `77_aquarium_limit.sql` | предел рыб на игрока: колонка `players.aquarium_extra_slots` (купленные слоты, покупка — позже) и базовые 10 в функции `aquarium_limit`; `aquarium_add` больше не принимает лимит аргументом, `aquarium_add_item` берёт его из базы, кабинет получает число через `aquarium_capacity` |
+| 77 | `77_aquarium_limit.sql` | предел рыб на игрока: колонка `players.aquarium_extra_slots` (купленные слоты, покупка — позже) и базовые 10 в функции `aquarium_limit`; `aquarium_add` больше не принимает лимит аргументом, `aquarium_add_item` берёт его из базы; кабинет тогда получал число через `aquarium_capacity`, а сейчас — из `my_channel` (`aquarium_state.limit`) |
 | 78 | `78_unique_occupancy.sql` | занятость уникальных рыб канала — в том же ответе `fish_prepare` (`unique_occupied`): проверяются `inventory` и `aquarium` по списку id из конфига бота, второго запроса `hasInventoryItem` на заброс больше нет |
 | 80 | `80_aquarium_progression.sql` | жизнь аквариума без престижа: таблица `aquarium_state` (планктон, жемчуг, сытость, улучшения, время расчёта), RLS на чтение своих данных; прогресс рыбы — в `aquarium.meta.aq`; RPC `aquarium_settle`/`aquarium_feed`/`aquarium_upgrade` для бота и `aquarium_cabinet_status`/`aquarium_cabinet_feed`/`aquarium_cabinet_upgrade` для кабинета |
 | 81 | `81_aquarium_endgame.sql` | эндгейм-стоки жемчуга: счётчики `exchange_gold`/`exchange_day` в `aquarium_state` для обмена на золото с суточным лимитом; доп. места в аквариуме покупаются за жемчуг через `players.aquarium_extra_slots` (потолок 100 рыб); RPC `aquarium_aq_buy_slot`/`aquarium_aq_exchange` и обёртки `aquarium_cabinet_buy_slot`/`aquarium_cabinet_exchange` |
@@ -121,6 +129,11 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 91 | `91_hidden_player_unique.sql` | одна копия вида тайной рыбы на игрока: `fish_prepare` возвращает ещё `player_item_counts` (`{"iuy_tail": 1}`) — число по `inventory` и `aquarium` самого игрока; предел канала из шага 86 не меняется |
 | 92 | `92_hidden_player_guard.sql` | защита в базе: триггеры на `inventory` и `aquarium` не дают записать вторую копию тайной рыбы игроку (ошибка `23505`), даже в обход бота; перенос той же рыбы между таблицами разрешён по `origin_event_id` + `created_at`, стак тайной рыбы запрещён |
 | 93 | `93_realtime_bot_status.sql` | статус бота и сигнал «бот жив» приходят в кабинет по Realtime: чтение своих каналов, поля статуса и `bot_heartbeat`, публикация `channels` и `bot_heartbeat` в Realtime |
+| 94 | `94_channels_rls_viewers.sql` | исправление RLS `channels`: зритель с инвентарём снова видит свои каналы (канал виден при наличии строки в `players` или собственного канала стримера) |
+| 95 | `95_treasure_collection.sql` | коллекция сокровищ: `image_path` по умолчанию для `kind = 'treasure'`, старые рыбные RPC коллекции удалены; одна RPC `my_collection` (тело — `rpc/collection.sql`) отдаёт рыбу и сокровища |
+| 96 | `96_price_range.sql` | диапазон цены для карточек коллекции: колонки `min_price` и `max_price` в `items`; значения пишет синхронизация каталога бота при старте |
+| 97 | `97_close_treasures_public.sql` | `items_public` больше не содержит сокровищ: данные пойманных сокровищ для коллекции и инвентаря отдаёт `my_collection`, как для рыб |
+| 98 | `98_realtime_player_chances.sql` | шансы улова после `request_chances_refresh` приходят в кабинет по Realtime: `player_chances` добавлена в публикацию `supabase_realtime` вместо опроса каждые 2 секунды |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -200,6 +213,11 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 91_hidden_player_unique.sql
 92_hidden_player_guard.sql
 93_realtime_bot_status.sql
+94_channels_rls_viewers.sql
+95_treasure_collection.sql
+96_price_range.sql
+97_close_treasures_public.sql
+98_realtime_player_chances.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен
@@ -234,8 +252,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 `65_sell_all_loot`, `66_decrease_durability_amount`, `67_cast_pipeline`,
 `68_sell_all_loot_counters`, `69_sell_all_loot_instance_unique`,
 `70_query_bundles`, `71_sell_items_batch`, `72_command_bundles` и `73_aquarium`;
-дальше идут `75_announcements`, `76_aquarium_lock`, `77_aquarium_limit` и
-`78_unique_occupancy`. Следующий новый шаг берёт `idx` 80.
+дальше идут `75_announcements`, `76_aquarium_lock`, `77_aquarium_limit`,
+`78_unique_occupancy`, `80…98`. Следующий новый шаг берёт `idx` 99.
 
 ## Три ситуации
 
@@ -319,6 +337,10 @@ with checks(name, ok) as (values
     ('equip_item(bigint,text)',           to_regprocedure('public.equip_item(bigint,text)') is not null),
     ('unequip_item(bigint,text)',         to_regprocedure('public.unequip_item(bigint,text)') is not null),
     ('get_dashboard_stats(bigint)',       to_regprocedure('public.get_dashboard_stats(bigint)') is not null),
+    ('my_inventory(bigint)',              to_regprocedure('public.my_inventory(bigint)') is not null),
+    ('my_channel(bigint)',                to_regprocedure('public.my_channel(bigint)') is not null),
+    ('my_shop(text)',                     to_regprocedure('public.my_shop(text)') is not null),
+    ('my_collection(bigint,text)',        to_regprocedure('public.my_collection(bigint,text)') is not null),
     ('sell_price_of(...)',                to_regprocedure('public.sell_price_of(text,public.item_kind,jsonb,integer,timestamptz)') is not null),
     ('inventory_sell_prices(bigint,bigint)', to_regprocedure('public.inventory_sell_prices(bigint,bigint)') is not null),
     ('sell_item(bigint,integer,text)',    to_regprocedure('public.sell_item(bigint,integer,text)') is not null),
@@ -398,7 +420,9 @@ with checks(name, ok) as (values
     ('триггеры лимитов', (select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid
         where not t.tgisinternal and t.tgname in ('players_web_rate_limit', 'inventory_web_rate_limit')) = 2),
     ('shop_state в Realtime', exists (select 1 from pg_publication_tables
-        where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'shop_state'))
+        where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'shop_state')),
+    ('player_chances в Realtime', exists (select 1 from pg_publication_tables
+        where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'player_chances'))
 )
 select case when ok then '✓' else '✗' end as result, name
 from checks

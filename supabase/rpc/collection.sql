@@ -1,36 +1,38 @@
--- Коллекция кабинета: только пойманные виды.
+-- Коллекция кабинета: рыба и сокровища одним вызовом.
 --
--- items_public больше не содержит рыб (шаг 90), поэтому имя, редкость,
--- картинка и описание приходят отсюда. Источник — player_catch_history:
--- она хранит счётчики, а сырой журнал catches чистится по сроку хранения.
+-- my_collection(p_channel_id, p_kind) возвращает JSON:
+--   { "fish":     { "caught": [...], "total": N, "rarity_totals": {...} },
+--     "treasure": { "caught": [...], "total": N, "rarity_totals": {...} } }
+-- p_kind = 'fish' | 'treasure' возвращает только одну секцию, null — обе.
 --
--- Функция работает под правами владельца (security definer), проверяет
--- auth.uid() и канал и возвращает строки только для видов из истории уловов
--- игрока. Закрытая карточка не раскрывается: её данных нет в ответе.
+-- Источник — player_catch_history: она хранит счётчики, а сырой журнал
+-- catches чистится по сроку хранения. items_public больше не содержит рыб
+-- (шаг 90), поэтому имя, редкость, картинка и описание приходят отсюда.
+-- В caught попадают только пойманные виды игрока; закрытые виды видны
+-- только числами в total и rarity_totals. Функция работает под правами
+-- владельца (security definer), проверяет auth.uid() и что канал
+-- принадлежит игроку.
 
--- Возвращаемый набор расширился, поэтому старую версию удаляем.
+-- Старые рыбные RPC коллекции заменены одной my_collection (шаг 95).
 drop function if exists public.my_caught_fish_stats(bigint);
+drop function if exists public.fish_species_total();
+drop function if exists public.fish_species_rarity_totals();
+drop function if exists public.my_caught_fish_ids(bigint);
 
-create function public.my_caught_fish_stats(p_channel_id bigint)
-returns table(
-    item_id     text,
-    catches     bigint,
-    name        text,
-    rarity      text,
-    price       integer,
-    min_weight  integer,
-    max_weight  integer,
-    fish_type   text,
-    image_path  text,
-    sprite_path text,
-    description text
-)
+create or replace function public.my_collection(p_channel_id bigint, p_kind text default null)
+returns jsonb
 language plpgsql
 security definer
+stable
 set search_path = public
 as $$
 declare
-    v_user bigint;
+    v_user    bigint;
+    v_kind    text := lower(nullif(btrim(coalesce(p_kind, '')), ''));
+    v_kinds   text[] := array['fish', 'treasure'];
+    v_one     text;
+    v_result  jsonb := '{}'::jsonb;
+    v_section jsonb;
 begin
     if auth.uid() is null then
         raise exception 'требуется вход' using errcode = '28000';
@@ -45,6 +47,10 @@ begin
         raise exception 'аккаунт не найден' using errcode = '28000';
     end if;
 
+    if v_kind is not null and v_kind <> all (v_kinds) then
+        raise exception 'неизвестный вид коллекции: %', p_kind using errcode = '22023';
+    end if;
+
     -- Канал должен принадлежать этому игроку.
     if not exists (
         select 1 from players p
@@ -54,71 +60,79 @@ begin
         raise exception 'канал не принадлежит игроку' using errcode = '42501';
     end if;
 
-    return query
-        select h.item_id,
-               sum(h.catches)::bigint,
-               i.name,
-               i.rarity,
-               i.price,
-               i.min_weight,
-               i.max_weight,
-               i.fish_type,
-               i.image_path,
-               i.sprite_path,
-               i.description
-          from player_catch_history h
-          join items i on i.id = h.item_id
-         where h.channel_id = p_channel_id
-           and h.user_id = v_user
-           and i.kind = 'fish'
-         group by i.id, h.item_id;
+    foreach v_one in array v_kinds loop
+        continue when v_kind is not null and v_one <> v_kind;
+
+        select jsonb_build_object(
+            'caught', coalesce((
+                select jsonb_agg(
+                           jsonb_build_object(
+                               'item_id',     c.item_id,
+                               'catches',     c.catches,
+                               'name',        c.name,
+                               'rarity',      c.rarity,
+                               'min_price',   c.min_price,
+                               'max_price',   c.max_price,
+                               'min_weight',  c.min_weight,
+                               'max_weight',  c.max_weight,
+                               'fish_type',   c.fish_type,
+                               'image_path',  c.image_path,
+                               'sprite_path', c.sprite_path,
+                               'description', c.description
+                           )
+                           order by c.catches desc, c.name
+                       )
+                  from (
+                      select h.item_id,
+                             sum(h.catches)::bigint as catches,
+                             i.name,
+                             i.rarity,
+                             i.price,
+                             coalesce(i.min_price, i.price) as min_price,
+                             coalesce(i.max_price, i.price) as max_price,
+                             i.min_weight,
+                             i.max_weight,
+                             i.fish_type,
+                             i.image_path,
+                             i.sprite_path,
+                             i.description
+                        from player_catch_history h
+                        join items i on i.id = h.item_id
+                       where h.channel_id = p_channel_id
+                         and h.user_id = v_user
+                         and h.kind = v_one
+                         and i.kind::text = v_one
+                       group by i.id, h.item_id, i.name, i.rarity, i.price,
+                                i.min_price, i.max_price,
+                                i.min_weight, i.max_weight, i.fish_type,
+                                i.image_path, i.sprite_path, i.description
+                  ) c
+            ), '[]'::jsonb),
+            -- Общее число видов: нужно для закрытых карточек. Без имён,
+            -- редкости и картинок — раскрыть по нему нечего.
+            'total', (
+                select count(*)::integer from items where kind::text = v_one
+            ),
+            -- Число видов по редкостям: только счётчики для группировки.
+            'rarity_totals', coalesce((
+                select jsonb_object_agg(r.rarity, r.species_count)
+                  from (
+                      select rarity::text as rarity, count(*)::integer as species_count
+                        from items
+                       where kind::text = v_one
+                       group by rarity
+                  ) r
+            ), '{}'::jsonb)
+        ) into v_section;
+
+        v_result := v_result || jsonb_build_object(v_one, v_section);
+    end loop;
+
+    return v_result;
 end $$;
 
-comment on function public.my_caught_fish_stats(bigint) is
-    'Пойманные виды игрока на канале: число уловов и данные рыбы для коллекции.';
+comment on function public.my_collection(bigint, text) is
+    'Коллекция игрока на канале: пойманные виды, число видов и разбивка по редкостям для рыбы и сокровищ; p_kind — необязательный фильтр fish/treasure.';
 
-revoke all on function public.my_caught_fish_stats(bigint) from public, anon;
-grant execute on function public.my_caught_fish_stats(bigint) to authenticated;
-
--- Общее число видов рыб: нужно для закрытых карточек. Без имён, редкости и
--- картинок — раскрыть по нему нечего.
-create or replace function public.fish_species_total()
-returns integer
-language sql
-security definer
-stable
-set search_path = public
-as $$
-    select count(*)::integer from public.items where kind = 'fish';
-$$;
-
-comment on function public.fish_species_total() is
-    'Число видов рыб для прогресса коллекции; данные закрытых видов не отдаёт.';
-
-revoke all on function public.fish_species_total() from public, anon;
-grant execute on function public.fish_species_total() to authenticated;
-
--- Число видов по редкостям: нужно, чтобы сгруппировать непойманных рыб.
--- Отдаёт только счётчики, без имён, id и картинок.
-create or replace function public.fish_species_rarity_totals()
-returns table(rarity text, species_count integer)
-language sql
-security definer
-stable
-set search_path = public
-as $$
-    select i.rarity::text, count(*)::integer
-      from public.items i
-     where i.kind = 'fish'
-     group by i.rarity;
-$$;
-
-comment on function public.fish_species_rarity_totals() is
-    'Число видов рыб по редкостям; данные закрытых видов не отдаёт.';
-
-revoke all on function public.fish_species_rarity_totals() from public, anon;
-grant execute on function public.fish_species_rarity_totals() to authenticated;
-
--- Старая функция отдавала только id, без счётчиков. Кабинет её больше не
--- вызывает: удаляем, чтобы не осталось второго пути.
-drop function if exists public.my_caught_fish_ids(bigint);
+revoke all on function public.my_collection(bigint, text) from public, anon;
+grant execute on function public.my_collection(bigint, text) to authenticated;

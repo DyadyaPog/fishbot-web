@@ -13,7 +13,7 @@ const {
 } = await import(`../aquarium-types.js${MODULE_VERSION}`);
 
 export function createAquariumTab(app) {
-    const { SUPABASE_READY, client, AQUARIUM_LIMIT_DEFAULT, RARITY, RARITY_LABELS, DEMO_FISH, state, el, esc, currentChannel, itemMeta, toast, relativeTime, formatDateTime, formatTimeLeft, loadChannel, fishImageUrl, initAquariumImages, loadAquariumBg, renderAll, shortError, sellItem } = app;
+    const { SUPABASE_READY, client, AQUARIUM_LIMIT_DEFAULT, RARITY, RARITY_LABELS, DEMO_FISH, state, el, esc, currentChannel, toast, relativeTime, formatDateTime, formatTimeLeft, mapInventoryRow, fishImageUrl, initAquariumImages, loadAquariumBg, renderAll, shortError, sellItem } = app;
 
     /* Размеры рыбы и пороги — те же, что в SQL (шаг 80). */
     const STAGE_NAMES = ['малёк', 'подросток', 'взрослая', 'трофей'];
@@ -247,20 +247,19 @@ export function createAquariumTab(app) {
 
     /* Приводит строку аквариума и строку инвентаря к одним полям. */
     function fishInfo(row, source) {
-        const itemId = String((source === 'aquarium' ? row.itemId : row.item_id) || '');
-        const meta = itemMeta(itemId) || {};
+        const aquarium = source === 'aquarium';
         const meals = Math.max(0, Number(row.aq && row.aq.meals) || 0);
         const weightStage = weightStageOf(row);
         const stage = stageOf(meals, weightStage);
         return {
             id: String(row.id),
-            itemId,
-            name: row.name || meta.name || 'Название недоступно',
-            rarity: String(row.rarity || meta.rarity || 'common').toLowerCase(),
+            itemId: String(aquarium ? row.itemId : row.item_id),
+            name: row.name,
+            rarity: String(row.rarity).toLowerCase(),
             weight: Number(row.weight) || 0,
             minWeight: Number(row.minWeight) || 0,
             maxWeight: Number(row.maxWeight) || 0,
-            price: Number(source === 'aquarium' ? row.price : (row.sell_price != null ? row.sell_price : row.price)) || 0,
+            price: Number(aquarium ? row.price : (row.sell_price != null ? row.sell_price : row.price)) || 0,
             quantity: Number(row.quantity) || 1,
             unique: Boolean(row.unique),
             fishType: fishTypeOf(row),
@@ -269,9 +268,9 @@ export function createAquariumTab(app) {
             weightStage,
             stage,
             next: mealsToNext(meals, stage, weightStage),
-            caughtAt: row.caughtAt || row.createdAt || row.created_at || null,
-            addedAt: row.addedAt || null,
-            locked: source === 'aquarium' && Boolean(row.locked),
+            caughtAt: aquarium ? row.caughtAt : (row.createdAt || row.created_at || null),
+            addedAt: aquarium ? row.addedAt : null,
+            locked: aquarium && Boolean(row.locked),
             sellLocked: source === 'bag' && Boolean(row.sell_locked)
         };
     }
@@ -367,6 +366,31 @@ export function createAquariumTab(app) {
         return channel.aquariumState || null;
     }
 
+    /* Предел рыб у своего канала: в базе его приносит my_channel
+       (aquarium_state.limit), в демо — 10 + extraSlots канала. */
+    function aquariumLimitOf(channel = currentChannel()) {
+        const aq = channel && channel.aquariumState;
+        if (state.demo && aq && aq.extraSlots != null) {
+            return AQUARIUM_LIMIT_DEFAULT + Math.max(0, Number(aq.extraSlots) || 0);
+        }
+        const live = Number(aq && aq.limit);
+        if (!state.demo && Number.isFinite(live) && live > 0) return live;
+        return Number(state.aquariumLimit) || AQUARIUM_LIMIT_DEFAULT;
+    }
+
+    /* RPC действия аквариума возвращает готовое состояние: строки, состояние
+       и (для переноса рыбы) обновлённый инвентарь. Перезагрузка канала не нужна. */
+    function applyAquariumBundle(channel, data) {
+        if (Array.isArray(data.aquarium)) channel.aquarium = data.aquarium;
+        if (data.aquarium_state) {
+            channel.aquariumState = data.aquarium_state;
+            const limit = Number(data.aquarium_state.limit);
+            if (Number.isFinite(limit) && limit > 0) state.aquariumLimit = limit;
+        }
+        if (Array.isArray(data.inventory)) channel.inventory = data.inventory.map(mapInventoryRow);
+        if (data.balance != null) channel.player.balance = Number(data.balance) || 0;
+    }
+
     function demoAquariumRows(channelIndex) {
         const now = Date.now();
         const mealsByIndex = [24, 8, 101, 3, 14, 0, 100, 44];
@@ -451,8 +475,8 @@ export function createAquariumTab(app) {
         };
     }
 
-    /* Рыбы, которые можно запустить: только item_type = fish, без мусора
-       и сокровищ (они тоже лежат в инвентаре с типом FISH в старом UI). */
+    /* Рыбы, которые можно запустить: только вид fish, без мусора
+       и сокровищ (у них отдельные UI-типы TRASH и TREASURE). */
     function aquariumBagFish(channel) {
         if (!channel) return [];
         return (channel.inventory || []).filter((item) => String(item.kind || item.item_type || '').toLowerCase() === 'fish' && !['trash', 'treasure'].includes(String(item.rarity || '').toLowerCase()));
@@ -470,7 +494,7 @@ export function createAquariumTab(app) {
             && Boolean(channel && channel.aquariumState)
             && Number(channel.aquariumState.plankton) >= feedCost;
         const aquariumFull = source === 'bag'
-            && (channel && Array.isArray(channel.aquarium) ? channel.aquarium.length : 0) >= state.aquariumLimit;
+            && (channel && Array.isArray(channel.aquarium) ? channel.aquarium.length : 0) >= aquariumLimitOf(channel);
         const lockedUntil = fish.locked && fish.addedAt
             ? new Date(new Date(fish.addedAt).getTime() + 12 * 60 * 60 * 1000).toISOString()
             : null;
@@ -548,7 +572,7 @@ export function createAquariumTab(app) {
                 data-aquarium-locked="${fish.locked ? '1' : '0'}"
                 tabindex="0">
             <div class="aq-fish-head">
-                <img class="aquarium-thumb aq-fish-thumb" data-src="${esc(fishImageUrl({ ...(itemMeta(fish.itemId) || {}), id: fish.itemId }))}" alt="" loading="lazy" draggable="false">
+                <img class="aquarium-thumb aq-fish-thumb" data-src="${esc(fishImageUrl({ id: fish.itemId }))}" alt="" loading="lazy" draggable="false">
                 <div class="aq-fish-id">
                     <div class="aq-fish-top">
                         <span class="aq-fish-name" title="${esc(fish.name)}">${esc(fish.name)}</span>
@@ -624,7 +648,7 @@ export function createAquariumTab(app) {
         const exchangeLeft = Number.isFinite(Number(exchange.left))
             ? Math.max(0, Number(exchange.left))
             : Math.max(0, exchangeCap - exchangeGold);
-        const limit = Number(aq.limit) || state.aquariumLimit;
+        const limit = aquariumLimitOf(channel);
         const satiety = Math.max(0, Math.min(100, Number(aq.satiety) || 0));
         const adults = fishRows.filter((row) => stageOf(row.aq && row.aq.meals, weightStageOf(row)) >= 2).length;
 
@@ -803,7 +827,7 @@ export function createAquariumTab(app) {
         if (state.demo) ensureAqSettled();
         const rows = (channel && Array.isArray(channel.aquarium)) ? channel.aquarium : [];
         const bag = aquariumBagFish(channel);
-        const limit = state.aquariumLimit;
+        const limit = aquariumLimitOf(channel);
         if (counter) counter.textContent = `${rows.length} / ${limit}`;
         if (empty) empty.hidden = rows.length > 0 || !channel;
 
@@ -836,15 +860,7 @@ export function createAquariumTab(app) {
 
         if (window.Aquarium) {
             try {
-                const aquariumRows = (rows || []).map((row) => {
-                    const itemId = String((row && (row.itemId || row.item_id)) || '');
-                    const meta = itemMeta(itemId);
-                    return {
-                        ...row,
-                        spritePath: (meta && meta.sprite_path) || row.spritePath || row.sprite_path || null
-                    };
-                });
-                window.Aquarium.setFish(aquariumRows, limit);
+                window.Aquarium.setFish(rows || [], limit);
             } catch (error) {
                 console.warn('aquarium scene:', error);
             }
@@ -1105,7 +1121,7 @@ export function createAquariumTab(app) {
         }
         aq.pearls = (Number(aq.pearls) || 0) - cost;
         aq.extraSlots = owned + 1;
-        state.aquariumLimit = 10 + aq.extraSlots;
+        state.aquariumLimit = AQUARIUM_LIMIT_DEFAULT + aq.extraSlots;
         return {
             ok: true,
             pearls: aq.pearls,
@@ -1192,7 +1208,7 @@ export function createAquariumTab(app) {
                 }
                 return;
             }
-            await loadChannel(channel.id);
+            applyAquariumBundle(channel, data);
             renderAll();
             const fed = data.fed || {};
             toast(fed.levelUp
@@ -1245,7 +1261,7 @@ export function createAquariumTab(app) {
                 }
                 return;
             }
-            await loadChannel(channel.id);
+            applyAquariumBundle(channel, data);
             renderAll();
             const info = (data.upgrades && data.upgrades[key]) || {};
             const goldLeft = data.balance != null ? ` Золото: ${fmt(data.balance)}.` : '';
@@ -1292,7 +1308,7 @@ export function createAquariumTab(app) {
                 }
                 return;
             }
-            await loadChannel(channel.id);
+            applyAquariumBundle(channel, data);
             renderAll();
             toast(`Новое место: в аквариуме теперь ${fmt(data.limit)} рыб. Жемчуг: ${fmt(data.pearls)}.`);
         } catch (error) {
@@ -1347,7 +1363,7 @@ export function createAquariumTab(app) {
                 }
                 return;
             }
-            await loadChannel(channel.id);
+            applyAquariumBundle(channel, data);
             renderAll();
             toast(`Обменяно ${fmt(amount)} 💎 на ${fmt(data.gold)} 💰. Золото: ${fmt(data.balance)}.`);
         } catch (error) {
@@ -1370,7 +1386,6 @@ export function createAquariumTab(app) {
         state.aquariumBusy = true;
         try {
             await sellItem(inventoryId);
-            await loadChannel(channel.id);
             renderAll();
         } finally {
             state.aquariumBusy = false;
@@ -1383,7 +1398,7 @@ export function createAquariumTab(app) {
         const item = (channel.inventory || []).find((entry) => entry.id === String(inventoryId));
         if (!item) return;
         const current = Array.isArray(channel.aquarium) ? channel.aquarium : [];
-        const limit = state.aquariumLimit;
+        const limit = aquariumLimitOf(channel);
         if (current.length >= limit) {
             toast(`В аквариуме уже ${limit} рыб — сначала уберите кого-нибудь.`);
             return;
@@ -1426,7 +1441,7 @@ export function createAquariumTab(app) {
                     : 'Эту рыбу не удалось запустить.');
                 return;
             }
-            await loadChannel(channel.id);
+            applyAquariumBundle(channel, data);
             renderAll();
             toast(`${data.name || 'Рыба'} — в аквариуме`);
         } catch (error) {
@@ -1485,7 +1500,7 @@ export function createAquariumTab(app) {
                 }
                 return;
             }
-            await loadChannel(channel.id);
+            applyAquariumBundle(channel, data);
             renderAll();
             toast(`${data.name || row.name} — обратно в инвентарь`);
         } catch (error) {

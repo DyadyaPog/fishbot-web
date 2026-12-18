@@ -2228,7 +2228,8 @@ body.auth-pending #page-title { visibility: hidden; }
     margin-bottom: 1rem;
 }
 
-#collection-frames {
+#collection-frames,
+#treasure-frames {
     display: flex;
     flex-direction: column;
     gap: 1.5rem;

@@ -44,23 +44,38 @@ export function createShopTab(app) {
         renderArtifactShop();
     }
 
-    /* Читаем окно только своих каналов: чужие магазины кабинету не нужны. */
-    async function loadShopState() {
-        if (!SUPABASE_READY || !client || state.demo || !state.session) return;
-        const ids = state.channels
-            .map((channel) => Number(channel.id))
-            .filter((id) => Number.isFinite(id));
-        if (!ids.length) return;
+    /* Витрина приходит целиком одним ответом: раскладываем предметы по страницам редкости. */
+    function applyShopItems(items) {
+        const grouped = new Map();
+        for (const key of RARITY_PAGE_KEYS) grouped.set(String(key), []);
+        for (const item of items || []) {
+            const key = String(item.rarity || '');
+            if (!key) continue;
+            if (!grouped.has(key)) grouped.set(key, []);
+            grouped.get(key).push(item);
+        }
+        state.shopItemsByRarity = grouped;
+    }
 
+    /* Окно магазина и весь каталог приходят из my_shop одним запросом.
+       Повторный запрос — только с force: открытие вкладки берёт готовые данные. */
+    async function loadShopState(options = {}) {
+        const force = Boolean(options && options.force);
+        if (!SUPABASE_READY || !client || state.demo || !state.session) return;
+        if (!force && state.shopStateLoaded) return;
         try {
-            const { data, error } = await client
-                .from('shop_state')
-                .select('channel_id,artifact_open_until')
-                .in('channel_id', ids);
+            const { data, error } = await client.rpc('my_shop', { p_rarity: null });
             if (error) throw error;
-            applyShopState(data || []);
+            applyShopItems(data.items);
+            state.shopStateLoaded = true;
+            applyShopState(data.shop_state);
+            renderShop();
         } catch (error) {
-            console.warn('shop_state:', error.message);
+            console.warn('my_shop:', error.message);
+            /* Страницы остаются пустыми, а не «Загрузка…»: иначе renderShop
+               снова вызовет ensureShopItems и запрос уйдёт по кругу. */
+            if (!state.shopItemsByRarity.size) applyShopItems([]);
+            renderShop();
         }
     }
 
@@ -79,7 +94,7 @@ export function createShopTab(app) {
                             ? payload.new
                             : payload.old;
                         if (!row || row.channel_id == null) {
-                            loadShopState();
+                            loadShopState({ force: true });
                             return;
                         }
 
@@ -304,6 +319,8 @@ export function createShopTab(app) {
         return SHOP_KIND_DETAILS[kind] || { label: kind || 'Предмет', icon: '❔' };
     }
 
+    /* Витрина страницы редкости уже разложена из общего ответа my_shop. */
+
     /* Типы артефактов, которые уже заняты: второй такой же не купить. */
     function ownedArtifactTypes() {
         const types = new Set();
@@ -488,51 +505,14 @@ export function createShopTab(app) {
             : '<div class="empty-state">На этой странице артефактов нет</div>';
     }
 
-    /* Витрину отдаёт shop_items: бот и кабинет читают один каталог. */
-    async function loadShopItems(rarity, force) {
-        if (!SUPABASE_READY || !client || state.demo) return null;
-
-        const key = String(rarity);
-        if (!force && state.shopItemsByRarity.has(key)) return state.shopItemsByRarity.get(key);
-
-        const { data, error } = await client.rpc('shop_items', { p_rarity: key });
-        if (error) {
-            console.warn('shop_items:', error.message);
-            state.shopItemsByRarity.set(key, []);
-            toast('Не удалось загрузить магазин');
-            return [];
-        }
-
-        const items = (data || []).map((row) => ({
-            id: String(row.item_id),
-            name: row.name,
-            rarity: row.rarity,
-            price: Number(row.price) || 0,
-            levelRequired: Number(row.level_required) || 1,
-            kind: row.kind,
-            artifactType: row.artifact_type || null,
-            effects: (function (v) { if (Array.isArray(v)) return v; if (typeof v === 'string') { try { const p = JSON.parse(v); return Array.isArray(p) ? p : []; } catch (e) { return []; } } return []; })(row.effects),
-            curseEffects: (function (v) { if (Array.isArray(v)) return v; if (typeof v === 'string') { try { const p = JSON.parse(v); return Array.isArray(p) ? p : []; } catch (e) { return []; } } return []; })(row.curse_effects),
-            curseChance: Number(row.curse_chance) || 0,
-            type_modifiers: row.type_modifiers || null,
-            rarity_modifiers: row.rarity_modifiers || null
-        }));
-
-        state.shopItemsByRarity.set(key, items);
-        return items;
-    }
-
-    let shopRequestInFlight = false;
-
+    /* Весь каталог загружается вместе с окном магазина; force — только после покупки. */
     async function ensureShopItems(force) {
         if (shopRequestInFlight || state.demo || !SUPABASE_READY || !state.channels.length) return;
-
-        const key = state.shopRarity;
-        if (!force && state.shopItemsByRarity.has(key)) return;
+        if (!force && state.shopStateLoaded) return;
 
         shopRequestInFlight = true;
         try {
-            await loadShopItems(key, force);
+            await loadShopState({ force: Boolean(force) });
         } finally {
             shopRequestInFlight = false;
             renderShop();
@@ -541,8 +521,8 @@ export function createShopTab(app) {
 
     async function openShopTab(options = {}) {
         renderShop();
-        await loadShopState();
         await ensureShopItems(false);
+        renderShop();
 
         const panel = el('artifact-shop-panel');
         if (options.artifacts && panel && panel.scrollIntoView) {
@@ -593,7 +573,7 @@ export function createShopTab(app) {
 
         if (!data || data.ok !== true) {
             toast((data && data.error) || 'Не удалось купить предмет');
-            if (data && data.code === 'shop_closed') await loadShopState();
+            if (data && data.code === 'shop_closed') await loadShopState({ force: true });
             renderShop();
             return;
         }
@@ -640,5 +620,5 @@ export function createShopTab(app) {
     }
 
 
-    return { artifactShopUntil, isArtifactShopOpen, shopMinutesLeft, applyShopState, loadShopState, subscribeShopState, unsubscribeShopState, isAnnouncementActive, loadAnnouncements, subscribeAnnouncements, unsubscribeAnnouncements, startAnnouncementTimer, stopAnnouncementTimer, renderAnnouncements, handleShopStateChange, renderShopNav, renderShopAlert, shopItemsFor, shopKindDetails, ownedArtifactTypes, shopOwnedEquipment, shopBlockReason, renderShopCard, renderShopPages, renderShopBalance, renderShop, renderArtifactShop, loadShopItems, shopRequestInFlight, ensureShopItems, openShopTab, buyShopItem, shopTicker, startShopTicker };
+    return { artifactShopUntil, isArtifactShopOpen, shopMinutesLeft, applyShopState, loadShopState, subscribeShopState, unsubscribeShopState, isAnnouncementActive, loadAnnouncements, subscribeAnnouncements, unsubscribeAnnouncements, startAnnouncementTimer, stopAnnouncementTimer, renderAnnouncements, handleShopStateChange, renderShopNav, renderShopAlert, shopItemsFor, shopKindDetails, ownedArtifactTypes, shopOwnedEquipment, shopBlockReason, renderShopCard, renderShopPages, renderShopBalance, renderShop, renderArtifactShop, applyShopItems, shopRequestInFlight, ensureShopItems, openShopTab, buyShopItem, shopTicker, startShopTicker };
 }

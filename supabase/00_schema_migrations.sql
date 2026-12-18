@@ -37,7 +37,7 @@ comment on table public.migration_order is
 -- Набор шагов для чистой базы: 45 файлов. Номера idx сохранили исходные
 -- значения, поэтому в списке есть пропуски — это шаги, которые целиком
 -- переписаны более поздними и удалены (см. delete ниже). Следующий новый шаг
--- берёт idx 91.
+-- берёт idx 99.
 insert into public.migration_order (idx, filename) values
     (1,  '01_items.sql'),
     (2,  '02_items_seed.sql'),
@@ -109,7 +109,12 @@ insert into public.migration_order (idx, filename) values
     (90, '90_fish_catalog_private.sql'),
     (91, '91_hidden_player_unique.sql'),
     (92, '92_hidden_player_guard.sql'),
-    (93, '93_realtime_bot_status.sql')
+    (93, '93_realtime_bot_status.sql'),
+    (94, '94_channels_rls_viewers.sql'),
+    (95, '95_treasure_collection.sql'),
+    (96, '96_price_range.sql'),
+    (97, '97_close_treasures_public.sql'),
+    (98, '98_realtime_player_chances.sql')
 on conflict (idx) do update set filename = excluded.filename;
 
 -- Шаги, которых больше нет: их содержимое перенесено в более поздние файлы

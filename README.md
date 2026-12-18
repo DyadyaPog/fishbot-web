@@ -13,13 +13,14 @@ Twitch: зритель видит свой баланс, уровень и ул�
 
 | Раздел | Что показывает | Откуда данные |
 |---|---|---|
-| Профиль | Баланс, уровень, полоса опыта до следующего уровня, последние уловы, активные баффы расходников | `players`, `catches`, `player_buffs`, `player_catch_history` |
-| Инвентарь | Все предметы игрока: тип, редкость, количество, прочность; фильтры по типу и редкости, поиск по названию; продажа; замок продажи на рыбе | `inventory`, `items_public`, RPC `inventory_sell_prices` / `sell_item` / `set_sell_locked` |
+| Профиль | Баланс, уровень, полоса опыта до следующего уровня, последние уловы, активные баффы расходников | `my_channels` (игрок), RPC `my_channel` (уловы, баффы, шансы, инвентарь, коллекция и аквариум одним ответом) |
+| Инвентарь | Все предметы игрока: тип, редкость, количество, прочность; фильтры по типу и редкости, поиск по названию; продажа по одному и массовая продажа рыбы и сокровищ; замок продажи на рыбе | RPC `my_channel` (раздел `inventory`) / `my_inventory` при обновлении после продажи / `sell_item` / `sell_all_loot` / `set_sell_locked` |
 | Экипировка | Слоты удочки, лески, крючка и наживки — надеть и снять можно прямо на сайте | RPC `equip_item` / `unequip_item` |
-| Магазин | Витрина снаряжения по шести страницам редкости | RPC `shop_items` |
-| Артефакты | Отдельный магазин артефактов: страницы по редкости, диапазоны статов, метка занятого типа; покупка, пока бот открыл окно | RPC `shop_items`, `buy_artifact` |
-| Коллекция | Пойманные когда-либо рыбы канала: прогресс по видам, число уловов, звёзды, вес, цена и тип рыбы | RPC `my_caught_fish_stats` (только пойманные виды), `fish_species_total` для числа закрытых карточек и `fish_species_rarity_totals` для разбивки по редкостям |
-| Аквариум | Рыбы на сцене и в списке, кормление, размеры, типы рыб (включая трофей — уникальную тайную рыбу), планктон, жемчуг и улучшения | `aquarium`, RPC `aquarium_capacity`, `aquarium_cabinet_status` / `aquarium_cabinet_feed` / `aquarium_cabinet_upgrade` (шаг 80) |
+| Магазин | Витрина снаряжения по шести страницам редкости и окно магазина артефактов | RPC `my_shop` (окно магазина и весь каталог витрины одним ответом) |
+| Артефакты | Отдельный магазин артефактов: страницы по редкости, диапазоны статов, метка занятого типа; покупка, пока бот открыл окно | RPC `my_shop`, `buy_artifact` |
+| Коллекция | Пойманные когда-либо рыбы канала: прогресс по видам, число уловов, звёзды, вес, цена (минимум–максимум) и тип рыбы | RPC `my_channel` (раздел `collection.fish`, внутри — `my_collection`): пойманные виды, число видов для закрытых карточек и разбивка по редкостям |
+| Сокровища | Пойманные когда-либо сокровища канала: прогресс по видам, число уловов, звёзды, цена (минимум–максимум) и описание | RPC `my_channel` (раздел `collection.treasure`, внутри — `my_collection`): пойманные виды, число видов и разбивка по редкостям |
+| Аквариум | Рыбы на сцене и в списке, кормление, размеры, типы рыб (включая трофей — уникальную тайную рыбу), планктон, жемчуг и улучшения | RPC `my_channel` (`aquarium`, `aquarium_state`), действия — `aquarium_cabinet_feed` / `aquarium_cabinet_upgrade` / `aquarium_cabinet_buy_slot` / `aquarium_cabinet_exchange` (возвращают готовое состояние аквариума), перенос рыбы — `aquarium_add_item` / `aquarium_remove_item` (ещё и обновлённый инвентарь) |
 | Отзыв | Форма отзыва о канале только для вошедших игроков | RPC `submit_player_feedback` |
 | Бот на канале | Стример подключает бота к своему каналу и отключает его — без правки `.env` и без перезапуска бота; статус значка чат-бота | `my_bot_channel`, `request_bot_channel` / `disable_bot_channel`, RPC `bot_heartbeat` |
 
@@ -92,7 +93,7 @@ Twitch: зритель видит свой баланс, уровень и ул�
 
 ```text
 fishBot-web/
-├── index.html          кабинет (9 вкладок, CSP, подключение supabase-js)
+├── index.html          кабинет (10 вкладок, CSP, подключение supabase-js)
 ├── help.html           страница справки по командам и предметам
 ├── config.js           публичная конфигурация страницы
 ├── assets/
@@ -112,19 +113,23 @@ fishBot-web/
 
 ## Данные в Supabase
 
-- Таблицы `channels`, `accounts`, `players`, `inventory`, `catches`, `events`,
-  `shop_state`, `player_buffs` (активные баффы) и `player_feedback` (отзывы);
-  справочник `items` закрыт для клиентов — кабинет читает вьюху `items_public`
-  без рыб; данные пойманных рыб приходят из `my_caught_fish_stats`,
-  `artifact_catalog` доступен только функциям; views
+- Таблицы `channels`, `accounts`, `players`, `inventory`, `aquarium`, `aquarium_state`,
+  `catches`, `player_catch_history`, `events`, `shop_state`, `player_chances`,
+  `player_buffs` (активные баффы) и `player_feedback` (отзывы);
+  справочник `items` закрыт для клиентов; вьюха `items_public` (без рыб и сокровищ)
+  остаётся публичной витриной каталога, а данные кабинета приходят из RPC
+  `my_channel`, `my_inventory` и `my_shop`; `artifact_catalog` доступен только функциям; views
   `my_channels` (каналы игрока). Строки
   привязаны к каналу, поэтому один игрок может иметь разные балансы, уровни и инвентари
   на разных каналах.
-- RPC, которые вызывает кабинет: `claim_profile`, `shop_items`, `buy_item`,
-  `buy_artifact`, `inventory_sell_prices`, `sell_item`, `set_sell_locked`, `cleanse_artifact`,
-  `equip_item`, `unequip_item`, `request_chances_refresh`, `my_caught_fish_stats`,
-  `fish_species_total`, `fish_species_rarity_totals`, `my_bot_channel`, `request_bot_channel`, `disable_bot_channel`,
-  `submit_player_feedback`, `bot_heartbeat`.
+- RPC, которые вызывает кабинет: `claim_profile`, `buy_item`,
+  `buy_artifact`, `my_channel`, `my_inventory`, `my_shop`, `sell_item`, `sell_all_loot`,
+  `set_sell_locked`, `cleanse_artifact`, `equip_item`, `unequip_item`,
+  `request_chances_refresh`, `aquarium_cabinet_feed`, `aquarium_cabinet_upgrade`,
+  `aquarium_cabinet_buy_slot`, `aquarium_cabinet_exchange`, `aquarium_add_item`,
+  `aquarium_remove_item`, `my_bot_channel`, `request_bot_channel`, `disable_bot_channel`,
+  `submit_player_feedback`, `bot_heartbeat`. Коллекцию и данные пойманных сокровищ
+  кабинет получает через `my_channel`, а `my_collection` вызывает сама эта RPC.
 - Схема и наполнение — SQL-скрипты в `supabase/`, порядок и описание шагов —
   `supabase/README.md`. Скрипта переноса из SQLite больше нет: база создаётся
   миграциями, `npm run db:migrate` в боте отсутствует.
@@ -164,11 +169,15 @@ fishBot-web/
     Страница передаёт свой текущий адрес в `redirectTo`; не попавший в этот список
     адрес подменяется на Site URL.
 - При первом входе `claim_profile()` связывает Twitch ID с `auth.users.id`; дальше
-  страница читает `my_channels`, `inventory`, `catches`, `player_buffs` под RLS;
-  коллекция рыб — по истории уловов через `my_caught_fish_stats`.
+  страница читает `my_channels`; состояние канала (инвентарь, коллекция, уловы,
+  шансы, баффы, аквариум) — через `my_channel`, магазин — через `my_shop`.
 - RLS: игрок читает только свои строки; операции записи идут через RPC с проверкой
   владельца (`equip_item`, `sell_item`, `buy_item`, `cleanse_artifact`).
 - `shop_state` виден только по своим каналам: чужое окно магазина не отдаётся.
+- Realtime: окно магазина (`shop_state`) и шансы улова (`player_chances`) приходят в
+  кабинет подпиской Supabase Realtime. `player_chances` добавлена в публикацию шагом 98,
+  поэтому опрос шансов каждые 2 секунды убран; запрос пересчёта по-прежнему идёт через
+  `request_chances_refresh` и очередь `chance_refresh_requests`.
 
 ## Картинки рыб
 
@@ -177,8 +186,8 @@ fishBot-web/
 `aquarium` (фон `aquarium_bg.webp`). Локальная папка `assets/fish-images/` удалена
 и больше не используется — не восстанавливайте её.
 
-- Имя файла совпадает с id предмета; у не-рыбы путь приходит из
-  `items_public.image_path`, у рыбы — из `my_caught_fish_stats` (и `sprite_path`).
+- Имя файла совпадает с id предмета; путь по умолчанию строится из id,
+  спрайт аквариума приходит из `my_channel` (`items.sprite_path`).
   Относительный путь вида `assets/fish-images/…` трансформируется
   в storage-URL **в коде** (`storageUrl` в `assets/modules/core.js`, `toStorageUrl` в
   `assets/aquarium/main.js`), база данных при этом не меняется.
@@ -251,13 +260,13 @@ python -m http.server 4173
 
 ```js
 window.FISHBOT_CONFIG = {
-    appVersion: '0.6.0',    // показывается в подписи страницы
+    appVersion: '0.7.0',    // показывается в подписи страницы
     supabaseUrl: '',        // Project URL из Supabase
     supabaseAnonKey: '',    // anon key (публичный, при настроенном RLS)
     twitchBadgeUrl: '',     // адрес Edge Function авторизации бота (публичный)
     botLogin: '',           // ник бота, который показывается в кабинете
-    schemaVersion: 9,       // 9 — временные баффы расходников (player_buffs, шаг 63)
-    imagesVersion: 8        // поднимайте при обновлении картинок рыб
+    schemaVersion: 26,      // 26 — my_shop(null) отдаёт весь каталог (шаги 94–98)
+    imagesVersion: 9        // поднимайте при обновлении картинок рыб
 };
 ```
 

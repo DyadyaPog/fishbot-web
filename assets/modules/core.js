@@ -54,15 +54,9 @@ const client = SUPABASE_READY
     })
     : null;
 const STORAGE_KEY = 'fishbot.channel';
-const ITEMS_CACHE_KEY = 'fishbot.items.catalog.v5';
-/* Колонки витрины: с шагом 88 добавились данные рыбы. Старый набор нужен,
-   пока база не догнала код: карточки останутся без веса и типа. */
-const ITEMS_SELECT = 'id,name,rarity,price,kind,description,image_path,sprite_path,type_modifiers,rarity_modifiers';
-const ITEMS_CACHE_VERSION_KEY = 'fishbot.items.catalog.version';
-const ITEMS_CACHE_VERSION = `${CONFIG.appVersion || ''}:${CONFIG.schemaVersion || ''}:${CONFIG.imagesVersion || ''}`;
 const MAX_CATCHES = 10;
-/* Запасной предел: демо-режим и база без aquarium_capacity. В бою число
-   приходит из RPC (база + купленные слоты), константа — из контракта. */
+/* Базовый предел для демо-режима; в бою число приходит из my_channel
+   (aquarium_state.limit: база + купленные слоты). */
 const AQUARIUM_LIMIT_DEFAULT = Number(CONTRACT.aquarium && CONTRACT.aquarium.baseLimit) || 10;
 const FEEDBACK_MIN_CHARS = 20;
 const FEEDBACK_MAX_CHARS = 500;
@@ -149,7 +143,8 @@ const RARITY_LABELS = {
     epic: 'Эпическая',
     legendary: 'Легендарная',
     mythic: 'Мифическая',
-    hidden: 'Тайная'
+    hidden: 'Тайная',
+    trash: 'Мусор'
 };
 
 /* Демо-коллекция: рыбы всех редкостей для показа без сети.
@@ -165,12 +160,27 @@ const DEMO_FISH = [
     { id: 'starry_ray', name: 'Звёздный скат', rarity: 'mythic', description: 'Мифический скат из глубин.', minPrice: 1416, maxPrice: 2124, minWeight: 200000, maxWeight: 400000, fishType: 'bottom' }
 ];
 
+/* Демо-коллекция сокровищ: виды всех редкостей для показа без сети.
+   Поля совпадают с my_collection: имя, редкость, цена и описание. */
+const DEMO_TREASURES = [
+    { id: 'old_coin', name: 'Древняя монета', rarity: 'common', minPrice: 28, maxPrice: 31, description: 'Монета с потертым профилем. Сколько таких уже поднято со дна — никто не считал.' },
+    { id: 'lost_diary', name: 'Затерянный дневник', rarity: 'common', minPrice: 31, maxPrice: 35, description: 'Записи обрываются на полуслове. Последняя страница намокла.' },
+    { id: 'silver_ring', name: 'Серебряное кольцо', rarity: 'common', minPrice: 34, maxPrice: 38 },
+    { id: 'coral_jewel', name: 'Коралловое украшение', rarity: 'uncommon', minPrice: 73, maxPrice: 83 },
+    { id: 'gold_chest', name: 'Сундук с золотом', rarity: 'rare', minPrice: 269, maxPrice: 303 },
+    { id: 'sunken_crown', name: 'Затонувшая корона', rarity: 'epic', minPrice: 617, maxPrice: 695 },
+    { id: 'ancient_relic', name: 'Древняя реликвия', rarity: 'legendary', minPrice: 2004, maxPrice: 2260 },
+    { id: 'titanic_artifact', name: 'Артефакт с «Титаника»', rarity: 'mythic', minPrice: 8460, maxPrice: 9540 }
+];
+
 const ITEM_TYPES = {
     ROD: { label: 'Удочка', icon: '🎣', equippable: true },
     LINE: { label: 'Леска', icon: '🧵', equippable: true },
     HOOK: { label: 'Крючок', icon: '🪝', equippable: true },
     BAIT: { label: 'Наживка', icon: '🪱', equippable: true },
     FISH: { label: 'Рыба', icon: '🐟', equippable: false },
+    TRASH: { label: 'Мусор', icon: '🗑️', equippable: false },
+    TREASURE: { label: 'Сокровище', icon: '🪎', equippable: false },
     ARTIFACT: { label: 'Артефакт', icon: '🔮', equippable: false },
     CONSUMABLE: { label: 'Расходник', icon: '🧪', equippable: false }
 };
@@ -200,8 +210,8 @@ const DEMO_CHANNELS = [
             { item_id: 'bait_rare_1', item_type: 'BAIT', name: 'Светящаяся приманка', rarity: 'rare', quantity: 5, is_equipped: false, meta: 'Повышает шанс редкой рыбы' },
             { item_id: 'artifact_lucky_1', item_type: 'ARTIFACT', artifactType: 'luck', name: 'Амулет удачи', rarity: 'epic', quantity: 1, is_equipped: false, meta: '+12% к шансу сокровищ · не проклят', description: 'Дырявый, но рыбу почему-то притягивает.', effects: [{ type: 'rarity_bonus', target: 'treasure', value: 12 }, { type: 'cooldown_modifier', value: 0.85 }], cursed: false },
             { item_id: 'fish_mythic_1', item_type: 'FISH', name: 'Лунный карп', rarity: 'mythic', quantity: 1, is_equipped: false, weight: 12600, minWeight: 1000, maxWeight: 20000, price: 4200, fish_type: 'surface', aq: { meals: 32 }, meta: 'Цена продажи: 4200 💰' },
-            { item_id: 'fish_trash_1', item_type: 'FISH', name: 'Старый сапог', rarity: 'trash', quantity: 3, is_equipped: false, meta: 'Цена продажи: 3 💰' },
-            { item_id: 'fish_treasure_1', item_type: 'FISH', name: 'Затонувший сундук', rarity: 'treasure', quantity: 1, is_equipped: false, meta: 'Цена продажи: 900 💰' },
+            { item_id: 'fish_trash_1', item_type: 'TRASH', name: 'Старый сапог', rarity: 'trash', quantity: 3, is_equipped: false, meta: 'Цена продажи: 3 💰' },
+            { item_id: 'gold_chest', item_type: 'TREASURE', name: 'Сундук с золотом', rarity: 'rare', quantity: 1, is_equipped: false, meta: 'Цена: 900 💰' },
             { item_id: 'tonic_bite', item_type: 'CONSUMABLE', name: 'Настойка клёва', rarity: 'uncommon', quantity: 2, is_equipped: false, meta: 'Бафф на 25 мин', description: 'На 25 минут рыба клюёт заметнее, но пустых забросов становится больше.' },
             { item_id: 'scroll_of_cleansing', item_type: 'CONSUMABLE', name: 'Свиток очищения', rarity: 'rare', quantity: 1, is_equipped: false, is_unique: true, meta: 'Снимает проклятие артефакта', description: 'Сжигает проклятие артефакта и заново роллит его обычные эффекты.' }
         ],
@@ -283,22 +293,21 @@ const state = {
     filters: { type: 'all', rarity: 'all', q: '' },
     /* Массовая продажа уже идёт: защита от двойного клика. */
     sellAllInFlight: false,
-    /* Локальный кэш справочника items (имя/редкость/цена/тип/описание). */
-    itemsCatalog: new Map(),
-    itemsCatalogLoaded: false,
-    /* Рыбы текущего канала: только пойманные, из my_caught_fish_stats. */
-    fishMeta: new Map(),
     /* Магазин: выбранная страница редкости и кэш витрины по редкости. */
     shopRarity: 'common',
     shopItemsByRarity: new Map(),
     /* Окно магазина артефактов по каналам: channelId → время закрытия (мс). */
     shopState: new Map(),
+    /* Окно магазина уже загружено: открытие вкладки не делает повторный запрос. */
+    shopStateLoaded: false,
     /* Какие окна уже показаны в тосте: channelId → время закрытия. */
     shopAnnounced: new Map(),
     shopWasOpen: false,
     shopMinutes: 0,
     /* Realtime-канал shop_state: подписка живёт до выхода из аккаунта. */
     shopChannel: null,
+    /* Realtime-канал player_chances: обновление шансов после пересчёта бота. */
+    chancesChannel: null,
     /* Realtime-канал channels: статус бота на своём канале. */
     botChannelChannel: null,
     /* Realtime-канал bot_heartbeat: сигнал «бот жив». */
@@ -310,7 +319,7 @@ const state = {
     /* Перетаскиваемая рыба: { kind: 'add'|'remove', id } или null. */
     aquariumDrag: null,
     aquariumBusy: false,
-    /* Предел рыб игрока: из aquarium_capacity, иначе 10 (демо/база без шага 77). */
+    /* Предел рыб игрока: из my_channel (aquarium_state.limit), в демо — базовый. */
     aquariumLimit: AQUARIUM_LIMIT_DEFAULT
 };
 
@@ -318,7 +327,8 @@ const TITLES = {
     profile: 'Профиль',
     inventory: 'Инвентарь',
     artifacts: 'Артефакты',
-    collection: 'Коллекция',
+    collection: 'Рыбы',
+    treasures: 'Сокровища',
     aquarium: 'Аквариум',
     shop: 'Магазин',
     loadout: 'Экипировка',
@@ -382,64 +392,6 @@ const currentChannel = () => state.channels.find((channel) => channel.id === sta
 
 const currentInventory = () => (currentChannel() || {}).inventory || [];
 
-/* Локальный кэш справочника items: загружается один раз при авторизации
-   (и при ручном обновлении), хранится в localStorage с TTL 1 час.
-   Описания и метаданные берутся отсюда, а не отдельными запросами. */
-async function loadItemsCatalog(force) {
-    if (!SUPABASE_READY || state.demo) return;
-    if (!force && state.itemsCatalogLoaded && state.itemsCatalog.size) return;
-    if (!force) {
-        try {
-            const raw = localStorage.getItem(ITEMS_CACHE_KEY);
-            const version = localStorage.getItem(ITEMS_CACHE_VERSION_KEY);
-            if (raw && version === ITEMS_CACHE_VERSION) {
-                const arr = JSON.parse(raw);
-                state.itemsCatalog = new Map((arr || []).map((x) => [String(x.id), {
-                    id: String(x.id),
-                    name: x.name, rarity: x.rarity, price: x.price, kind: x.kind, description: x.description,
-                    image_path: x.image_path || null,
-                    sprite_path: x.sprite_path || null,
-                    type_modifiers: x.type_modifiers || null, rarity_modifiers: x.rarity_modifiers || null
-                }]));
-                state.itemsCatalogLoaded = true;
-                return;
-            }
-        } catch (e) { /* повреждённый кэш — перезагрузим */ }
-    }
-    try {
-        /* Таблица items закрыта для кабинета: читаем публичную вьюху
-           (25_items_public.sql), где только витринные колонки. */
-        const { data, error } = await client.from('items_public').select(ITEMS_SELECT);
-        if (error) throw error;
-        state.itemsCatalog = new Map((data || []).map((x) => [String(x.id), {
-            id: String(x.id),
-            name: x.name, rarity: x.rarity, price: x.price, kind: x.kind, description: x.description,
-            image_path: x.image_path || null,
-            sprite_path: x.sprite_path || null,
-            type_modifiers: x.type_modifiers || null, rarity_modifiers: x.rarity_modifiers || null
-        }]));
-        state.itemsCatalogLoaded = true;
-        try {
-            const arr = [...state.itemsCatalog.entries()].map(([id, v]) => ({ id, ...v }));
-            localStorage.setItem(ITEMS_CACHE_KEY, JSON.stringify(arr));
-            localStorage.setItem(ITEMS_CACHE_VERSION_KEY, ITEMS_CACHE_VERSION);
-        } catch (e) { /* приватный режим */ }
-    } catch (error) {
-        console.warn('items catalog:', error.message);
-    }
-}
-
-function clearItemsCache() {
-    state.itemsCatalog = new Map();
-    state.itemsCatalogLoaded = false;
-    try { localStorage.removeItem(ITEMS_CACHE_KEY); localStorage.removeItem(ITEMS_CACHE_VERSION_KEY); } catch (e) {}
-}
-
-function itemMeta(id) {
-    return state.itemsCatalog.get(String(id)) || state.fishMeta.get(String(id)) || null;
-}
-
-
 function toast(message) {
     const node = el('toast');
     node.textContent = message;
@@ -502,133 +454,54 @@ function formatTimeLeft(value) {
     return remH ? `осталось ${days} д ${remH} ч` : `осталось ${days} д`;
 }
 
-/* В meta лежит только то, что меняется у экземпляра (прочность, вес, эффекты). */
-/* Только постоянные характеристики. Цену подставляет база (sell_price). */
-function inventoryMetaText(row) {
-    const meta = row.meta && typeof row.meta === 'object' ? row.meta : {};
-    const type = uiType(row.item_type);
+/* Текст под карточкой инвентаря: прочность, вес, срок, «Снаряжение». */
+function inventoryMetaText(row, itemType) {
     const parts = [];
-
-    if (meta.uses != null && meta.max_uses != null) parts.push(`Прочность: ${meta.uses}/${meta.max_uses}`);
-    else if (meta.max_uses != null) parts.push(`Прочность: ${meta.max_uses}`);
-    if (meta.weight != null && Number.isFinite(Number(meta.weight))) {
-        parts.push(`Вес: ${(Number(meta.weight) / 1000).toFixed(3)} кг`);
-    }
+    if (row.uses != null && row.max_uses != null) parts.push(`Прочность: ${row.uses}/${row.max_uses}`);
+    else if (row.max_uses != null) parts.push(`Прочность: ${row.max_uses}`);
+    if (row.weight != null) parts.push(`Вес: ${(Number(row.weight) / 1000).toFixed(3)} кг`);
     if (row.expires_at) parts.push(`Истекает: ${formatDateTime(row.expires_at)}`);
-    if (!parts.length && ITEM_TYPES[type] && ITEM_TYPES[type].equippable) parts.push('Снаряжение');
-
+    if (!parts.length && ITEM_TYPES[itemType] && ITEM_TYPES[itemType].equippable) parts.push('Снаряжение');
     return parts.join(' · ');
 }
 
-/* Первое положительное число из перечисленных: вес рыбы приходит и
-   отдельным полем (демо), и из meta (строки из базы). */
-function firstNumber(...values) {
-    for (const value of values) {
-        const number = Number(value);
-        if (Number.isFinite(number) && number > 0) return number;
-    }
-    return 0;
-}
-
+/* Строка my_inventory → карточка инвентаря. Все поля уже пришли с сервера. */
 function mapInventoryRow(row) {
-    const item = itemMeta(row.item_id) || (row.items && typeof row.items === 'object' ? row.items : {});
-    const rawMeta = (row.meta && typeof row.meta === 'object')
-        ? row.meta
-        : (typeof row.meta === 'string' ? (function () { try { const p = JSON.parse(row.meta); return (p && typeof p === 'object' && !Array.isArray(p)) ? p : {}; } catch (e) { return {}; } })() : {});
-    const metaEffects = rawMeta.effects;
-    const effects = Array.isArray(metaEffects)
-        ? metaEffects
-        : (typeof metaEffects === 'string' ? (function () { try { const p = JSON.parse(metaEffects); return Array.isArray(p) ? p : []; } catch (e) { return []; } })() : []);
-    const rawKind = String(row.item_type || '').toLowerCase();
+    const itemType = uiType(row.kind);
     return {
         id: String(row.id),
         item_id: row.item_id,
-        /* Исходный тип строки inventory: fish/treasure/trash. UI-тип ниже
-           сводит рыбу, мусор и сокровища к FISH. */
-        kind: rawKind,
-        item_type: uiType(row.item_type),
-        /* У рыбы нет id вместо имени: при сбое RPC показываем понятную подпись. */
-        name: item.name || (rawKind === 'fish' ? 'Название недоступно' : row.item_id),
-        rarity: item.rarity || 'common',
-        /* Цену продажи ставит attachSellPrices() из RPC, а не браузер. */
-        sell_price: null,
-        quantity: Number(row.quantity) || 1,
+        kind: row.kind,
+        item_type: itemType,
+        name: row.name,
+        rarity: row.rarity,
+        description: row.description || '',
+        quantity: Number(row.quantity),
         is_equipped: Boolean(row.is_equipped),
-        /* Замок продажи: рыба с закрытым замком не продаётся.
-           Флаг лежит в meta и переезжает вместе с рыбой в аквариум. */
-        sell_locked: String(rawMeta.sell_locked) === 'true',
-        /* Вес и прогресс рыбы: в инвентаре они лежат в meta, но карточке аквариума
-           нужны отдельными полями — иначе их пришлось бы разбирать из строки. */
-        weight: firstNumber(row.weight, rawMeta.weight),
-        minWeight: firstNumber(row.minWeight, rawMeta.minWeight, rawMeta.min_weight),
-        maxWeight: firstNumber(row.maxWeight, rawMeta.maxWeight, rawMeta.max_weight),
-        fishType: (row.fish_type || rawMeta.fish_type || rawMeta.fishType)
-            ? String(row.fish_type || rawMeta.fish_type || rawMeta.fishType)
-            : null,
-        aq: {
-            meals: Math.max(0, Math.floor(Number(
-                (row.aq && row.aq.meals) || (rawMeta.aq && rawMeta.aq.meals)
-            ) || 0))
-        },
+        sell_price: row.sell_price,
+        sell_locked: Boolean(row.sell_locked),
+        is_unique: Boolean(row.is_unique),
+        unique: Boolean(row.unique || row.is_unique),
+        artifactType: row.artifact_type,
+        effects: row.effects || [],
+        cursed: Boolean(row.cursed),
+        weight: Number(row.weight) || 0,
+        minWeight: Number(row.min_weight) || 0,
+        maxWeight: Number(row.max_weight) || 0,
+        fishType: row.fish_type || null,
+        aq: { meals: Number(row.meals) || 0 },
         createdAt: row.created_at || null,
-        unique: Boolean(row.unique || rawMeta.unique),
-        /* Уникальные расходники (свиток очищения) помечаются в карточке. */
-        is_unique: Boolean(item && item.is_unique),
-        meta: inventoryMetaText(row),
-        /* Описание берётся из справочника items (бот синхронизирует его из
-           конфигов); если в items пусто — fallback на meta.description
-           (для старых строк и демо-данных). */
-        description: (item.description != null && String(item.description).trim() !== '')
-            ? String(item.description)
-            : ((rawMeta.description != null && String(rawMeta.description).trim() !== '') ? String(rawMeta.description) : ''),
-        /* Тип артефакта из meta (catch/treasure/luck/gold/comfort/mystic). */
-        artifactType: rawMeta.type ? String(rawMeta.type) : null,
-        effects: effects,
-        cursed: (row.meta && typeof row.meta === 'object') ? Boolean(row.meta.cursed) : false,
-        /* Модификаторы снаряжения: из справочника items, с fallback на meta. */
-        type_modifiers: (item && item.type_modifiers) ? item.type_modifiers : (rawMeta.type_modifiers || null),
-        rarity_modifiers: (item && item.rarity_modifiers) ? item.rarity_modifiers : (rawMeta.rarity_modifiers || null)
+        type_modifiers: row.type_modifiers || null,
+        rarity_modifiers: row.rarity_modifiers || null,
+        meta: inventoryMetaText(row, itemType)
     };
 }
 
-/* Строка аквариума: RPC бота уже скопировал имя, редкость и вес в meta,
-   поэтому справочник items здесь только запасной вариант. */
-function mapAquariumRow(row) {
-    const rawMeta = (row.meta && typeof row.meta === 'object')
-        ? row.meta
-        : (typeof row.meta === 'string' ? (function () {
-            try {
-                const parsed = JSON.parse(row.meta);
-                return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
-            } catch (e) { return {}; }
-        })() : {});
-    const item = itemMeta(row.item_id) || {};
-    const weight = Number(rawMeta.weight);
-    const minWeight = Number(rawMeta.minWeight || rawMeta.min_weight);
-    const maxWeight = Number(rawMeta.maxWeight || rawMeta.max_weight);
-    return {
-        id: String(row.id),
-        itemId: String(row.item_id || ''),
-        fishType: (rawMeta.fish_type || rawMeta.fishType)
-            ? String(rawMeta.fish_type || rawMeta.fishType)
-            : null,
-        name: String(rawMeta.name || item.name || 'Название недоступно'),
-        rarity: String(rawMeta.rarity || item.rarity || 'common').toLowerCase(),
-        weight: Number.isFinite(weight) ? weight : 0,
-        minWeight: Number.isFinite(minWeight) ? minWeight : 0,
-        maxWeight: Number.isFinite(maxWeight) ? maxWeight : 0,
-        price: Number(rawMeta.price) || 0,
-        unique: Boolean(rawMeta.unique),
-        /* Прогресс рыбы (шаг 80): число кормлений. Размер считается по весу
-           относительно вида и по этим кормлениям, отдельно не хранится. */
-        aq: (function () {
-            const raw = (rawMeta.aq && typeof rawMeta.aq === 'object') ? rawMeta.aq : {};
-            return { meals: Math.max(0, Math.floor(Number(raw.meals) || 0)) };
-        })(),
-        caughtAt: row.created_at || null,
-        addedAt: row.added_at || null,
-        locked: !!row.added_at && (new Date(row.added_at).getTime() + 12 * 60 * 60 * 1000 > Date.now())
-    };
+/* Инвентарь канала одним RPC: данные предмета и цена уже внутри ответа. */
+async function loadInventory(channelId) {
+    const { data, error } = await client.rpc('my_inventory', { p_channel_id: Number(channelId) });
+    if (error) throw error;
+    return data.map(mapInventoryRow);
 }
 
 /* Профили игрока: view my_channels уже отфильтрован по auth.uid() и RLS. */
@@ -641,9 +514,6 @@ async function loadPlayer() {
         const claim = await client.rpc('claim_profile');
         if (claim.error) throw claim.error;
         state.userId = claim.data == null ? null : String(claim.data);
-
-        /* Справочник items обновляем при авторизации (триггер). */
-        await loadItemsCatalog(true);
 
         const response = await client
             .from('my_channels')
@@ -672,8 +542,19 @@ async function loadPlayer() {
             },
             inventory: [],
             catches: [],
+            buffs: [],
+            chances: null,
+            chancesUpdatedAt: null,
+            aquarium: [],
+            aquariumState: null,
             caughtFish: new Map(),
-            fishDetails: new Map()
+            fishDetails: new Map(),
+            fishRarityTotals: new Map(),
+            fishTotal: 0,
+            caughtTreasure: new Map(),
+            treasureDetails: new Map(),
+            treasureRarityTotals: new Map(),
+            treasureTotal: 0
         }));
 
         const saved = savedChannel();
@@ -681,22 +562,25 @@ async function loadPlayer() {
             ? saved
             : (state.channels[0] ? state.channels[0].id : null);
 
-        if (state.channelId) await loadChannel(state.channelId);
+        /* Независимые запросы идут параллельно: канал, бот, окно магазина, объявления. */
+        const channelId = state.channelId;
+        const loads = [
+            channelId ? loadChannel(channelId) : Promise.resolve(),
+            refreshBotChannel(),
+            loadShopState({ force: true }),
+            loadAnnouncements()
+        ];
 
-        /* Статус бота на своём канале + подписка на изменения. */
-        await refreshBotChannel();
+        /* Подписки не ждут ответов и живут до выхода из аккаунта. */
         subscribeBotChannel();
         subscribeBotHeartbeat();
-
-        /* Магазин: окно артефактов из базы + подписка на его открытие. */
-        await loadShopState();
         subscribeShopState();
         startShopTicker();
-
-        /* Объявления: читаем и подписываемся на realtime-обновления. */
-        await loadAnnouncements();
+        subscribeChances();
         subscribeAnnouncements();
         startAnnouncementTimer();
+
+        await Promise.all(loads);
 
         setStatus(state.username ? `Twitch · ${state.username}` : 'Вход выполнен', true);
         renderAll();
@@ -712,240 +596,100 @@ async function loadPlayer() {
     }
 }
 
-/* Цены продажи приходят из базы: те же числа, что начислит sell_item. */
-async function attachSellPrices(channel, channelId) {
-    if (!client || !Number.isFinite(Number(channelId))) return;
-
-    const { data, error } = await client.rpc('inventory_sell_prices', {
-        p_channel_id: Number(channelId)
+/* Секция my_collection → карты деталей и счётчиков для вкладок коллекции. */
+function mapCollectionSection(section, kind) {
+    const data = section && typeof section === 'object' ? section : {};
+    const rows = Array.isArray(data.caught) ? data.caught : [];
+    const details = rows.map((row) => {
+        const id = String(row.item_id);
+        return [id, {
+            id,
+            kind,
+            name: row.name || 'Название недоступно',
+            rarity: row.rarity || 'common',
+            description: row.description || '',
+            image_path: row.image_path || null,
+            sprite_path: row.sprite_path || null,
+            minPrice: Number(row.min_price) || 0,
+            maxPrice: Number(row.max_price) || 0,
+            minWeight: Number(row.min_weight) || 0,
+            maxWeight: Number(row.max_weight) || 0,
+            fishType: row.fish_type ? String(row.fish_type) : ''
+        }];
     });
-    if (error) {
-        console.warn('inventory_sell_prices:', error.message);
-        return;
-    }
-
-    channel.pricesFetchedAt = Date.now();
-
-    const rows = new Map((data || []).map((row) => [String(row.inventory_id), row]));
-    channel.inventory.forEach((item) => {
-        const row = rows.get(item.id);
-        const price = row ? Number(row.sell_price) : NaN;
-        item.sell_price = Number.isFinite(price) ? price : null;
-
-        /* Задержку до конца окна возврата считаем по времени базы, чтобы
-           сдвинутые часы браузера не пересчитали цену раньше времени. */
-        const endsAt = row && row.refund_ends_at ? new Date(row.refund_ends_at).getTime() : NaN;
-        const serverNow = row && row.server_now ? new Date(row.server_now).getTime() : Date.now();
-        const remaining = endsAt - serverNow;
-        item.refund_ends_at = Number.isFinite(remaining) && remaining > 0 ? Date.now() + remaining : null;
-    });
-
+    const total = Number(data.total);
+    const rarityTotals = data.rarity_totals && typeof data.rarity_totals === 'object'
+        ? data.rarity_totals
+        : {};
+    return {
+        details: new Map(details),
+        caught: new Map(rows.map((row) => [
+            String(row.item_id), Math.max(0, Number(row.catches) || 0)
+        ])),
+        total: Number.isFinite(total) && total >= 0 ? total : details.length,
+        rarityTotals: new Map(Object.entries(rarityTotals).map(([rarity, count]) => [
+            String(rarity || 'common').toLowerCase(),
+            Math.max(0, Number(count) || 0)
+        ]))
+    };
 }
 
-/* Детали одного канала: инвентарь и последние уловы. */
+/* Состояние канала одним RPC: инвентарь, коллекция, уловы, шансы, баффы,
+   аквариум с пределом и состоянием. */
 async function loadChannel(channelId) {
     const channel = state.channels.find((entry) => entry.id === String(channelId));
     if (!channel || !SUPABASE_READY || !state.userId) return;
 
-    /* Справочник items нужен для имён/описаний; грузим его до маппинга. */
-    await loadItemsCatalog();
-    if (!state.itemsCatalogLoaded || !state.itemsCatalog.size) {
-        toast('Не удалось загрузить справочник предметов');
-    }
+    try {
+        const { data, error } = await client.rpc('my_channel', { p_channel_id: Number(channelId) });
+        if (error) throw error;
 
-    const [inventory, catches, chances, buffs, aquarium, capacity, aqStatus, fishStats, fishTotal, fishRarities] = await Promise.all([
-        /* Справочник items подгружается отдельно и кэшируется локально,
-           поэтому здесь только данные игрока — без join и без дублирования
-           метаданных. */
-        client.from('inventory')
-            .select('id,item_id,item_type,quantity,meta,is_equipped,expires_at,created_at')
-            .eq('channel_id', channelId)
-            .eq('user_id', state.userId)
-            .order('item_type')
-            .order('id'),
-        /* Последние уловы — именно журнал catches: это лента конкретных
-           событий. Коллекция считается по истории (my_caught_fish_stats), а
-           сам журнал чистится по сроку хранения (шаг 60). */
-        client.from('catches')
-            .select('item_id,price,caught_at')
-            .eq('channel_id', channelId)
-            .eq('user_id', state.userId)
-            .order('caught_at', { ascending: false })
-            .limit(MAX_CATCHES),
-        /* Шансы — снимок расчёта бота. Таблица может быть ещё не создана
-           или строки ещё нет: это не повод ломать загрузку канала. */
-        client.from('player_chances')
-            .select('types,rarities_if_fish,updated_at')
-            .eq('channel_id', channelId)
-            .eq('user_id', state.userId)
-            .maybeSingle(),
-        /* Активные баффы расходников: активирует их бот, кабинет только
-           показывает. Таблицы может ещё не быть — канал не ломаем. */
-        client.from('player_buffs')
-            .select('buff_id,item_id,stack_group,buff_name,effects,ends_at')
-            .eq('channel_id', channelId)
-            .eq('user_id', state.userId)
-            .order('stack_group'),
-        /* Аквариум — таблица шага 73; её может ещё не быть, канал не ломаем. */
-        client.from('aquarium')
-            .select('id,item_id,meta,created_at,added_at')
-            .eq('channel_id', channelId)
-            .eq('user_id', state.userId)
-            .order('id'),
-        /* Предел рыб задаёт база (шаг 77): та же функция, что у бота. */
-        client.rpc('aquarium_capacity', { p_channel_id: Number(channelId) }),
-        /* Прогресс аквариума (шаг 80): таблицы может ещё не быть, канал не ломаем. */
-        client.rpc('aquarium_cabinet_status', { p_channel_id: Number(channelId) }),
-        /* Только пойманные рыбы: имя, редкость, картинка и описание. */
-        client.rpc('my_caught_fish_stats', { p_channel_id: Number(channelId) }),
-        /* Сколько всего видов: для закрытых карточек без имён и редкости. */
-        client.rpc('fish_species_total'),
-        /* Сколько видов в каждой редкости: только числа для группировки. */
-        client.rpc('fish_species_rarity_totals')
-    ]);
+        channel.loadError = null;
+        channel.inventory = data.inventory.map(mapInventoryRow);
 
-    const error = inventory.error || catches.error;
-    if (error) {
+        const fish = mapCollectionSection(data.collection.fish, 'fish');
+        channel.fishDetails = fish.details;
+        channel.caughtFish = fish.caught;
+        channel.fishTotal = fish.total;
+        channel.fishRarityTotals = fish.rarityTotals;
+
+        const treasure = mapCollectionSection(data.collection.treasure, 'treasure');
+        channel.treasureDetails = treasure.details;
+        channel.caughtTreasure = treasure.caught;
+        channel.treasureTotal = treasure.total;
+        channel.treasureRarityTotals = treasure.rarityTotals;
+
+        channel.aquarium = data.aquarium;
+        channel.aquariumState = data.aquarium_state;
+        const limit = Number(data.aquarium_state && data.aquarium_state.limit);
+        if (Number.isFinite(limit) && limit > 0) state.aquariumLimit = limit;
+
+        channel.chances = data.chances;
+        channel.chancesUpdatedAt = data.chances ? data.chances.updated_at : null;
+        channel.buffs = data.buffs;
+        channel.catches = data.catches.map((row) => ({
+            name: row.name,
+            rarity: row.rarity,
+            description: row.description,
+            price: row.price,
+            at: relativeTime(row.caught_at)
+        }));
+    } catch (error) {
         console.error(error);
-        /* Сбрасываем данные канала: иначе интерфейс покажет чужой канал как текущий. */
         channel.inventory = [];
         channel.catches = [];
         channel.loadError = shortError(error);
         toast(`Не удалось загрузить канал: ${shortError(error)}`);
-        return;
     }
-
-    channel.loadError = null;
-
-    /* Метаданные рыб: в items_public рыб больше нет, поэтому имя, редкость
-       и картинку даёт RPC только для пойманных видов текущего канала. */
-    channel.caughtFish = new Map();
-    channel.fishDetails = new Map();
-    channel.fishTotal = 0;
-    channel.fishRarityTotals = new Map();
-    channel.fishStatsError = false;
-    channel.fishTotalError = false;
-    channel.fishRarityError = false;
-    channel.fishError = null;
-    state.fishMeta = new Map();
-    if (fishStats.error) {
-        channel.fishStatsError = true;
-        channel.fishError = shortError(fishStats.error);
-        console.warn('my_caught_fish_stats:', fishStats.error.message);
-    } else {
-        const rows = fishStats.data || [];
-        channel.fishDetails = new Map(rows.map((row) => {
-            const id = String(row.item_id);
-            return [id, {
-                id,
-                kind: 'fish',
-                name: row.name || 'Название недоступно',
-                rarity: row.rarity || 'common',
-                description: row.description || '',
-                image_path: row.image_path || null,
-                sprite_path: row.sprite_path || null,
-                price: Number(row.price) || 0,
-                minWeight: Number(row.min_weight) || 0,
-                maxWeight: Number(row.max_weight) || 0,
-                fishType: row.fish_type ? String(row.fish_type) : ''
-            }];
-        }));
-        state.fishMeta = channel.fishDetails;
-        channel.caughtFish = new Map(rows.map((row) => [
-            String(row.item_id), Math.max(0, Number(row.catches) || 0)
-        ]));
-    }
-    if (fishTotal.error) {
-        channel.fishTotalError = true;
-        channel.fishError = channel.fishError || shortError(fishTotal.error);
-        console.warn('fish_species_total:', fishTotal.error.message);
-        channel.fishTotal = channel.fishDetails.size;
-    } else {
-        const total = Number(fishTotal.data);
-        channel.fishTotal = Number.isFinite(total) && total >= 0
-            ? total
-            : channel.fishDetails.size;
-    }
-    if (fishRarities.error) {
-        channel.fishRarityError = true;
-        channel.fishError = channel.fishError || shortError(fishRarities.error);
-        console.warn('fish_species_rarity_totals:', fishRarities.error.message);
-    } else {
-        channel.fishRarityTotals = new Map((fishRarities.data || []).map((row) => [
-            String(row.rarity || 'common').toLowerCase(),
-            Math.max(0, Number(row.species_count) || 0)
-        ]));
-    }
-    if (channel.fishError) {
-        toast('Не удалось загрузить данные рыб. Обновите страницу.');
-    }
-
-    channel.inventory = (inventory.data || []).map(mapInventoryRow);
-    if (aquarium.error) {
-        console.warn('aquarium:', aquarium.error.message);
-        channel.aquarium = [];
-    } else {
-        channel.aquarium = (aquarium.data || []).map(mapAquariumRow);
-    }
-
-    if (capacity.error) {
-        console.warn('aquarium_capacity:', capacity.error.message);
-        state.aquariumLimit = AQUARIUM_LIMIT_DEFAULT;
-    } else {
-        const limit = Number(capacity.data);
-        state.aquariumLimit = Number.isFinite(limit) && limit > 0
-            ? limit
-            : AQUARIUM_LIMIT_DEFAULT;
-    }
-
-    if (aqStatus.error) {
-        console.warn('aquarium_cabinet_status:', aqStatus.error.message);
-        channel.aquariumState = null;
-    } else {
-        channel.aquariumState = aqStatus.data || null;
-    }
-
-    if (chances.error) {
-        console.warn('player_chances:', chances.error.message);
-        channel.chances = null;
-        channel.chancesUpdatedAt = null;
-    } else {
-        channel.chances = chances.data || null;
-        channel.chancesUpdatedAt = chances.data ? chances.data.updated_at : null;
-    }
-
-    if (buffs.error) {
-        console.warn('player_buffs:', buffs.error.message);
-        channel.buffs = [];
-    } else {
-        channel.buffs = (buffs.data || []).map((row) => ({
-            ...row,
-            effects: Array.isArray(row.effects) ? row.effects : []
-        }));
-    }
-
-    await attachSellPrices(channel, channelId);
-    channel.catches = (catches.data || []).map((row) => {
-        const item = itemMeta(row.item_id) || (row.items && typeof row.items === 'object' ? row.items : {});
-        return {
-            name: item.name || 'Название недоступно',
-            rarity: item.rarity || 'common',
-            description: item.description ? String(item.description) : '',
-            price: Number(row.price) || 0,
-            at: relativeTime(row.caught_at)
-        };
-    });
 }
 
-/* Общее обновление: сбрасывает кэш справочника items и перезагружает
-   данные текущего канала. Триггер — кнопка «↻ Обновить» у ника. */
+/* Общее обновление: перезагружает данные текущего канала.
+   Триггер — кнопка «↻ Обновить» у ника. */
 async function refreshAllData() {
     if (!SUPABASE_READY || state.demo || !state.session) return;
     const button = el('btn-refresh-data');
     if (button) button.disabled = true;
     try {
-        clearItemsCache();
-        await loadItemsCatalog(true);
         const channel = currentChannel();
         if (channel) await loadChannel(channel.id);
         await loadAnnouncements();
@@ -956,23 +700,6 @@ async function refreshAllData() {
     } finally {
         if (button) button.disabled = false;
     }
-}
-
-/* Обновляет цены без полной перезагрузки канала: окно полного возврата
-   (5 минут) может закончиться, пока страница открыта. */
-async function refreshSellPrices(force) {
-    const channel = currentChannel();
-    if (!channel || state.demo || !channel.inventory.length) return;
-
-    /* Не дёргаем RPC на каждое переключение вкладки/фокус: цены уже
-       пришли с loadChannel, а окно возврата само разбудит таймер. */
-    const last = Number(channel.pricesFetchedAt) || 0;
-    if (!force && Date.now() - last < 30000) return;
-
-    await attachSellPrices(channel, channel.id);
-    renderInventory();
-    renderArtifacts();
-    renderLoadout();
 }
 
 function showTab(name) {
@@ -1010,6 +737,8 @@ function showTab(name) {
         openShopTab();
     } else if (name === 'collection') {
         renderCollection();
+    } else if (name === 'treasures') {
+        renderTreasures();
     } else if (name === 'feedback') {
         renderFeedback();
     }
@@ -1179,6 +908,33 @@ function fishImageUrl(item) {
     return `${path}?v=${IMAGES_VERSION}`;
 }
 
+/* Сокровища коллекции: путь из my_collection (assets/treasure-images/<id>.webp)
+   ведёт в Supabase Storage — бакет fish-images-full, как у рыб. */
+const DEMO_TREASURE_IMAGES = {
+    common: 'old_coin', uncommon: 'coral_jewel', rare: 'gold_chest',
+    epic: 'sunken_crown', legendary: 'ancient_relic', mythic: 'titanic_artifact'
+};
+
+function treasureImageUrl(item) {
+    if (!item) return '';
+    const itemId = item.id != null && String(item.id).trim() !== ''
+        ? String(item.id)
+        : (item.item_id != null ? String(item.item_id) : '');
+    if (!itemId && !item.image_path) return '';
+    const demoId = /^treasure_(common|uncommon|rare|epic|legendary|mythic)_\d+$/i.exec(itemId);
+    if (state.demo) {
+        const name = demoId
+            ? (DEMO_TREASURE_IMAGES[demoId[1].toLowerCase()] || 'old_coin')
+            : (itemId || 'old_coin');
+        return storageUrl('fish-images-full', `${name}.webp`);
+    }
+    let path = item.image_path ? String(item.image_path) : `assets/treasure-images/${itemId}.webp`;
+    const fileMatch = /(?:^|[\/])treasure-images[\/]([^\/]+)$/i.exec(path);
+    if (fileMatch) return storageUrl('fish-images-full', fileMatch[1]);
+    if (/^https?:/i.test(path) || path.startsWith('/')) return path;
+    return `${path}?v=${IMAGES_VERSION}`;
+}
+
 function showImageFallback(img) {
     img.classList.add('img-error');
     img.removeAttribute('src');
@@ -1239,7 +995,7 @@ function initCachedImages(selector, observerKey) {
 }
 
 function initCollectionImages() {
-    initCachedImages('#collection-frames img.collection-img[data-src]', '_collectionObserver');
+    initCachedImages('#collection-frames img.collection-img[data-src], #treasure-frames img.collection-img[data-src]', '_collectionObserver');
 }
 
 function initInventoryImages() {
@@ -1344,6 +1100,7 @@ function renderAll() {
     renderInventory();
     renderArtifacts();
     renderCollection();
+    renderTreasures();
     renderAquarium();
     renderLoadout();
     renderShop();
@@ -1368,9 +1125,19 @@ function startDemo() {
         })),
         /* Демо-счётчики: у каждого вида своё число уловов — так видно
            и звёзды, и подпись «поймано». */
+        fishDetails: new Map(),
+        fishRarityTotals: new Map(),
+        fishTotal: DEMO_FISH.length,
+        treasureDetails: new Map(),
+        treasureRarityTotals: new Map(),
+        treasureTotal: DEMO_TREASURES.length,
         caughtFish: new Map(Object.entries(index === 0
             ? { roach: 24, perch: 12, pike: 3, salmon: 1, golden_carp: 1 }
             : { roach: 8, perch: 5, catfish: 2, golden_fish: 1 })),
+        /* Демо-сокровища: часть видов уже поймана — видно звёзды и закрытые карточки. */
+        caughtTreasure: new Map(Object.entries(index === 0
+            ? { old_coin: 32, lost_diary: 7, silver_ring: 2, coral_jewel: 5, gold_chest: 1 }
+            : { old_coin: 6, coral_jewel: 1 })),
         aquarium: demoAquariumRows(index),
         aquariumState: demoAquariumState(index)
     }));
@@ -1468,6 +1235,7 @@ async function logout() {
     }
 
     unsubscribeShopState();
+    unsubscribeChances();
     unsubscribeAnnouncements();
     unsubscribeBotChannel();
     unsubscribeBotHeartbeat();
@@ -1489,6 +1257,7 @@ async function logout() {
     state.botHeartbeatChannel = null;
     state.botSeenAt = null;
     state.shopState = new Map();
+    state.shopStateLoaded = false;
     state.shopAnnounced = new Map();
     state.shopWasOpen = false;
     state.shopItemsByRarity = new Map();
@@ -1657,6 +1426,16 @@ function bind() {
     });
 
     document.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-action="open-collection-treasure"]');
+        if (!button) return;
+        showTab('treasures');
+        if (typeof app.focusTreasure === 'function') {
+            /* Карточки сокровищ перерисованы в showTab: ищем сокровище после этого. */
+            requestAnimationFrame(() => app.focusTreasure(button.dataset.itemId, button.dataset.itemName, button.dataset.itemRarity));
+        }
+    });
+
+    document.addEventListener('click', (event) => {
         const button = event.target.closest('[data-action="sell"]');
         if (!button || button.disabled) return;
         sellItem(button.dataset.id);
@@ -1735,7 +1514,7 @@ function bind() {
     }
 document.addEventListener('visibilitychange', () => {
         if (document.visibilityState !== 'visible') return;
-        loadShopState();
+        loadShopState({ force: true });
         /* Статус бота меняет бот или админ-панель: обновляем при возврате. */
         refreshBotChannel();
     });
@@ -1785,6 +1564,7 @@ function botChannelAction(...args) { return app.botChannelAction(...args); }
 function scheduleCatchesMinHeight(...args) { return app.scheduleCatchesMinHeight(...args); }
 function renderProfile(...args) { return app.renderProfile(...args); }
 function renderCollection(...args) { return app.renderCollection(...args); }
+function renderTreasures(...args) { return app.renderTreasures(...args); }
 function renderLoadout(...args) { return app.renderLoadout(...args); }
 function requestChancesRefresh(...args) { return app.requestChancesRefresh(...args); }
 function renderInventory(...args) { return app.renderInventory(...args); }
@@ -1800,6 +1580,8 @@ function shopMinutesLeft(...args) { return app.shopMinutesLeft(...args); }
 function loadShopState(...args) { return app.loadShopState(...args); }
 function subscribeShopState(...args) { return app.subscribeShopState(...args); }
 function unsubscribeShopState(...args) { return app.unsubscribeShopState(...args); }
+function subscribeChances(...args) { return app.subscribeChances(...args); }
+function unsubscribeChances(...args) { return app.unsubscribeChances(...args); }
 function loadAnnouncements(...args) { return app.loadAnnouncements(...args); }
 function subscribeAnnouncements(...args) { return app.subscribeAnnouncements(...args); }
 function unsubscribeAnnouncements(...args) { return app.unsubscribeAnnouncements(...args); }
@@ -1823,7 +1605,7 @@ function removeAquariumFish(...args) { return app.removeAquariumFish(...args); }
 
 /* Общий объект для вкладок: живые объекты состояния и все хелперы ядра. */
 const app = {};
-Object.assign(app, { CONFIG, CONTRACT, SUPABASE_URL, SUPABASE_ANON_KEY, HAS_SDK, SUPABASE_READY, TWITCH_BADGE_URL, BOT_LOGIN, client, STORAGE_KEY, ITEMS_CACHE_KEY, ITEMS_CACHE_VERSION_KEY, MAX_CATCHES, AQUARIUM_LIMIT_DEFAULT, FEEDBACK_MIN_CHARS, FEEDBACK_MAX_CHARS, FEEDBACK_MIN_WORDS, IMAGES_VERSION, ITEM_KIND_TO_TYPE, uiType, redirectUrl, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, DEMO_FISH, ITEM_TYPES, DEMO_CHANNELS, state, TITLES, demoAquariumState, RARITY_PAGE_KEYS, SHOP_KIND_DETAILS, DEMO_SHOP, el, esc, plural, clone, currentChannel, currentInventory, loadItemsCatalog, clearItemsCache, itemMeta, toast, setStatus, rememberChannel, savedChannel, formatMoney, relativeTime, formatDateTime, formatTimeLeft, inventoryMetaText, mapInventoryRow, mapAquariumRow, loadPlayer, attachSellPrices, loadChannel, refreshAllData, refreshSellPrices, showTab, renderAuthOnly, renderChannels, selectChannel, renderChip, RARITY_ORDER, IMAGE_CACHE_VERSION_KEY, imageCacheClearPromise, ensureImageCacheVersion, DEMO_FISH_IMAGES, storageUrl, fishImageUrl, showImageFallback, initCollectionImages, initInventoryImages, initAquariumImages, loadAquariumBg, FISH_IMAGE_DB, FISH_IMAGE_STORE, openFishImageDB, getCachedImage, setCachedImage, renderAll, startDemo, toggleDemo, clearSupabaseSessionStorage, logout, handleLogin, startSession, bind });
+Object.assign(app, { CONFIG, CONTRACT, SUPABASE_URL, SUPABASE_ANON_KEY, HAS_SDK, SUPABASE_READY, TWITCH_BADGE_URL, BOT_LOGIN, client, STORAGE_KEY, MAX_CATCHES, AQUARIUM_LIMIT_DEFAULT, FEEDBACK_MIN_CHARS, FEEDBACK_MAX_CHARS, FEEDBACK_MIN_WORDS, IMAGES_VERSION, ITEM_KIND_TO_TYPE, uiType, redirectUrl, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, DEMO_FISH, DEMO_TREASURES, ITEM_TYPES, DEMO_CHANNELS, state, TITLES, demoAquariumState, RARITY_PAGE_KEYS, SHOP_KIND_DETAILS, DEMO_SHOP, el, esc, plural, clone, currentChannel, currentInventory, toast, setStatus, rememberChannel, savedChannel, formatMoney, relativeTime, formatDateTime, formatTimeLeft, inventoryMetaText, mapInventoryRow, loadInventory, loadPlayer, loadChannel, refreshAllData, showTab, renderAuthOnly, renderChannels, selectChannel, renderChip, RARITY_ORDER, IMAGE_CACHE_VERSION_KEY, imageCacheClearPromise, ensureImageCacheVersion, DEMO_FISH_IMAGES, storageUrl, fishImageUrl, treasureImageUrl, showImageFallback, initCollectionImages, renderTreasures, initInventoryImages, initAquariumImages, loadAquariumBg, FISH_IMAGE_DB, FISH_IMAGE_STORE, openFishImageDB, getCachedImage, setCachedImage, renderAll, startDemo, toggleDemo, clearSupabaseSessionStorage, logout, handleLogin, startSession, bind });
 
 /* Вкладки получают app и складывают в него свои функции. */
 Object.assign(app, createBotTab(app));

@@ -10,8 +10,8 @@ window.FISHBOT_CONTRACT = {
         "hook": "HOOK",
         "bait": "BAIT",
         "fish": "FISH",
-        "trash": "FISH",
-        "treasure": "FISH",
+        "trash": "TRASH",
+        "treasure": "TREASURE",
         "artifact": "ARTIFACT",
         "consumable": "CONSUMABLE"
     },

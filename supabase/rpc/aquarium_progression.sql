@@ -1347,10 +1347,15 @@ security definer
 set search_path = public
 as $$
 declare
-    v_user bigint;
+    v_user   bigint;
+    v_result jsonb;
 begin
     v_user := public.aquarium_aq_user();
-    return public.aquarium_aq_feed(p_channel_id, v_user, null, p_aquarium_id);
+    v_result := public.aquarium_aq_feed(p_channel_id, v_user, null, p_aquarium_id);
+    if coalesce((v_result ->> 'ok')::boolean, false) then
+        v_result := v_result || public.aquarium_cabinet_bundle(p_channel_id, v_user);
+    end if;
+    return v_result;
 end $$;
 
 comment on function public.aquarium_cabinet_feed(bigint, bigint) is
@@ -1371,10 +1376,15 @@ security definer
 set search_path = public
 as $$
 declare
-    v_user bigint;
+    v_user   bigint;
+    v_result jsonb;
 begin
     v_user := public.aquarium_aq_user();
-    return public.aquarium_aq_upgrade(p_channel_id, v_user, p_upgrade);
+    v_result := public.aquarium_aq_upgrade(p_channel_id, v_user, p_upgrade);
+    if coalesce((v_result ->> 'ok')::boolean, false) then
+        v_result := v_result || public.aquarium_cabinet_bundle(p_channel_id, v_user);
+    end if;
+    return v_result;
 end $$;
 
 comment on function public.aquarium_cabinet_upgrade(bigint, text) is
@@ -1392,10 +1402,15 @@ security definer
 set search_path = public
 as $$
 declare
-    v_user bigint;
+    v_user   bigint;
+    v_result jsonb;
 begin
     v_user := public.aquarium_aq_user();
-    return public.aquarium_aq_buy_slot(p_channel_id, v_user);
+    v_result := public.aquarium_aq_buy_slot(p_channel_id, v_user);
+    if coalesce((v_result ->> 'ok')::boolean, false) then
+        v_result := v_result || public.aquarium_cabinet_bundle(p_channel_id, v_user);
+    end if;
+    return v_result;
 end $$;
 
 comment on function public.aquarium_cabinet_buy_slot(bigint) is
@@ -1416,10 +1431,15 @@ security definer
 set search_path = public
 as $$
 declare
-    v_user bigint;
+    v_user   bigint;
+    v_result jsonb;
 begin
     v_user := public.aquarium_aq_user();
-    return public.aquarium_aq_exchange(p_channel_id, v_user, p_pearls);
+    v_result := public.aquarium_aq_exchange(p_channel_id, v_user, p_pearls);
+    if coalesce((v_result ->> 'ok')::boolean, false) then
+        v_result := v_result || public.aquarium_cabinet_bundle(p_channel_id, v_user);
+    end if;
+    return v_result;
 end $$;
 
 comment on function public.aquarium_cabinet_exchange(bigint, integer) is
@@ -1427,6 +1447,235 @@ comment on function public.aquarium_cabinet_exchange(bigint, integer) is
 
 revoke all on function public.aquarium_cabinet_exchange(bigint, integer) from public, anon;
 grant execute on function public.aquarium_cabinet_exchange(bigint, integer) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Перенос рыбы из инвентаря в аквариум из кабинета (тело из шагов 73/77).
+-- Возвращает готовое состояние аквариума и обновлённый инвентарь.
+-- ---------------------------------------------------------------------------
+create or replace function public.aquarium_add_item(
+    p_channel_id   bigint,
+    p_inventory_id bigint
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_user      bigint;
+    v_row       inventory%rowtype;
+    v_limit     integer;
+    v_count     integer;
+    v_aquarium  bigint;
+    v_display   text;
+begin
+    if auth.uid() is null then
+        raise exception 'нужен вход через Twitch' using errcode = '42501';
+    end if;
+
+    select a.user_id into v_user
+      from accounts a
+     where a.auth_id = auth.uid();
+
+    if v_user is null then
+        raise exception 'профиль не найден' using errcode = '42501';
+    end if;
+
+    perform public.aquarium_aq_tick(p_channel_id, v_user);
+
+    v_limit := public.aquarium_limit(p_channel_id, v_user);
+
+    select i.* into v_row
+      from inventory i
+     where i.id = p_inventory_id
+       and i.channel_id = p_channel_id
+       and i.user_id = v_user
+       and i.item_type = 'fish'
+     for update of i;
+
+    if not found then
+        return jsonb_build_object('ok', false, 'code', 'not_found');
+    end if;
+
+    perform 1 from players
+     where channel_id = p_channel_id and user_id = v_user
+     for update;
+
+    select count(*) into v_count
+      from aquarium
+     where channel_id = p_channel_id
+       and user_id = v_user;
+
+    if v_count >= v_limit then
+        return jsonb_build_object(
+            'ok', false, 'code', 'limit', 'limit', v_limit, 'count', v_count
+        );
+    end if;
+
+    insert into aquarium (
+        channel_id, user_id, item_id, item_type,
+        meta, origin_event_id, created_at
+    )
+    values (
+        p_channel_id, v_user, v_row.item_id, v_row.item_type,
+        v_row.meta, v_row.origin_event_id, v_row.created_at
+    )
+    returning id into v_aquarium;
+
+    if v_row.quantity > 1 then
+        update inventory
+           set quantity = quantity - 1,
+               updated_at = now()
+         where id = v_row.id;
+    else
+        delete from inventory where id = v_row.id;
+    end if;
+
+    select coalesce(nullif(v_row.meta->>'name', ''), it.name, v_row.item_id)
+      into v_display
+      from items it
+     where it.id = v_row.item_id;
+
+    return jsonb_build_object(
+               'ok',          true,
+               'aquarium_id', v_aquarium,
+               'name',        coalesce(v_display, v_row.item_id),
+               'item_id',     v_row.item_id,
+               'count',       v_count + 1,
+               'limit',       v_limit
+           )
+           || public.aquarium_cabinet_bundle(p_channel_id, v_user)
+           || jsonb_build_object('inventory', public.my_inventory(p_channel_id));
+end $$;
+
+comment on function public.aquarium_add_item(bigint, bigint) is
+    'Кабинет: переносит одну рыбу из инвентаря в аквариум; предел из aquarium_limit; возвращает состояние аквариума и инвентарь.';
+
+revoke all on function public.aquarium_add_item(bigint, bigint) from public, anon;
+grant execute on function public.aquarium_add_item(bigint, bigint) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Возврат рыбы из аквариума в инвентарь (тело из шагов 73/76).
+-- Возвращает готовое состояние аквариума и обновлённый инвентарь.
+-- ---------------------------------------------------------------------------
+create or replace function public.aquarium_remove_item(
+    p_channel_id  bigint,
+    p_aquarium_id bigint
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_user      bigint;
+    v_row       aquarium%rowtype;
+    v_player    players%rowtype;
+    v_inventory bigint;
+    v_count     integer;
+    v_level     integer;
+    v_limit     integer;
+    v_slots     integer;
+    v_display   text;
+begin
+    if auth.uid() is null then
+        raise exception 'нужен вход через Twitch' using errcode = '42501';
+    end if;
+
+    select a.user_id into v_user
+      from accounts a
+     where a.auth_id = auth.uid();
+
+    if v_user is null then
+        raise exception 'профиль не найден' using errcode = '42501';
+    end if;
+
+    perform public.aquarium_aq_tick(p_channel_id, v_user);
+
+    select a.* into v_row
+      from aquarium a
+     where a.id = p_aquarium_id
+       and a.channel_id = p_channel_id
+       and a.user_id = v_user
+     for update of a;
+
+    if not found then
+        return jsonb_build_object('ok', false, 'code', 'not_found');
+    end if;
+
+    select coalesce(nullif(v_row.meta->>'name', ''), it.name, v_row.item_id)
+      into v_display
+      from items it
+     where it.id = v_row.item_id;
+
+    if v_row.added_at + interval '12 hours' > now() then
+        return jsonb_build_object(
+            'ok',      false,
+            'code',    'locked',
+            'name',    coalesce(v_display, v_row.item_id),
+            'item_id', v_row.item_id
+        );
+    end if;
+
+    select p.* into v_player
+      from players p
+     where p.channel_id = p_channel_id
+       and p.user_id = v_user;
+
+    if not found then
+        v_level := 1;
+    else
+        v_level := level_from_xp(v_player.xp);
+    end if;
+
+    v_limit := 10 + least(10, greatest(0, v_level / 5));
+
+    select count(*) into v_slots
+      from inventory i
+     where i.channel_id = p_channel_id
+       and i.user_id = v_user
+       and i.item_type <> 'artifact';
+
+    if v_slots + 1 > v_limit then
+        return jsonb_build_object(
+            'ok', false, 'code', 'no_space',
+            'limit', v_limit, 'count', v_slots
+        );
+    end if;
+
+    insert into inventory (
+        channel_id, user_id, item_id, item_type, quantity,
+        meta, origin_event_id, is_equipped, created_at
+    )
+    values (
+        p_channel_id, v_user, v_row.item_id, v_row.item_type, 1,
+        v_row.meta, v_row.origin_event_id, false, v_row.created_at
+    )
+    returning id into v_inventory;
+
+    delete from aquarium where id = v_row.id;
+
+    select count(*) into v_count
+      from aquarium
+     where channel_id = p_channel_id
+       and user_id = v_user;
+
+    return jsonb_build_object(
+               'ok',           true,
+               'name',         coalesce(v_display, v_row.item_id),
+               'item_id',      v_row.item_id,
+               'inventory_id', v_inventory,
+               'count',        v_count
+           )
+           || public.aquarium_cabinet_bundle(p_channel_id, v_user)
+           || jsonb_build_object('inventory', public.my_inventory(p_channel_id));
+end $$;
+
+comment on function public.aquarium_remove_item(bigint, bigint) is
+    'Кабинет: возвращает одну свою рыбу из аквариума в инвентарь; рыба заблокирована 12 часов после добавления; возвращает состояние аквариума и инвентарь.';
+
+revoke all on function public.aquarium_remove_item(bigint, bigint) from public, anon;
+grant execute on function public.aquarium_remove_item(bigint, bigint) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Предел рыб для бота и кабинета: 10 базовых + купленные места, не больше 30.

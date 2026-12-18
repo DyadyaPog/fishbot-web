@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=optional" as="style">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=optional" rel="stylesheet">
-    <link rel="stylesheet" href="assets/style.css?v=52">
+    <link rel="stylesheet" href="assets/style.css?v=53">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%8E%A3%3C/text%3E%3C/svg%3E">
 </head>
 <body class="auth-pending">
@@ -32,7 +32,8 @@
             <li><button data-tab="profile" id="btn-profile" class="active"><span class="nav-icon">📊</span><span>Профиль</span></button></li>
             <li><button data-tab="inventory" id="btn-inventory"><span class="nav-icon">📦</span><span>Инвентарь</span></button></li>
             <li><button data-tab="artifacts" id="btn-artifacts"><span class="nav-icon">🔮</span><span>Артефакты</span></button></li>
-            <li><button data-tab="collection" id="btn-collection"><span class="nav-icon">🐟</span><span>Коллекция</span></button></li>
+            <li><button data-tab="collection" id="btn-collection"><span class="nav-icon">🐟</span><span>Рыбы</span></button></li>
+            <li><button data-tab="treasures" id="btn-treasures"><span class="nav-icon">🪎</span><span>Сокровища</span></button></li>
             <li><button data-tab="aquarium" id="btn-aquarium"><span class="nav-icon">🪸</span><span>Аквариум</span></button></li>
             <li><button data-tab="shop" id="btn-shop"><span class="nav-icon">🛒</span><span>Магазин</span><span class="nav-badge" id="shop-badge" hidden>открыт</span></button></li>
             <li><button data-tab="loadout" id="btn-loadout"><span class="nav-icon">⚙️</span><span>Экипировка</span></button></li>
@@ -175,6 +176,8 @@
                     <option value="HOOK">Крючки</option>
                     <option value="BAIT">Наживки</option>
                     <option value="FISH">Рыба</option>
+                    <option value="TRASH">Мусор</option>
+                    <option value="TREASURE">Сокровища</option>
                     <option value="ARTIFACT">Артефакты</option>
                     <option value="CONSUMABLE">Расходники</option>
                 </select>
@@ -211,6 +214,14 @@
                 <span class="inventory-counter" id="collection-progress">0 / 0</span>
             </div>
             <div id="collection-frames"></div>
+        </section>
+
+        <!-- КОЛЛЕКЦИЯ СОКРОВИЩ -->
+        <section id="treasures" class="tab-content">
+            <div class="collection-header">
+                <span class="inventory-counter" id="treasure-progress">0 / 0</span>
+            </div>
+            <div id="treasure-frames"></div>
         </section>
 
         <!-- АКВАРИУМ: сцена и улучшения рядом, рыбы — под ними -->
@@ -340,6 +351,6 @@
     <script src="assets/contract.js"></script>
     <script src="config.js"></script>
     <script src="assets/version.js"></script>
-    <script type="module" src="assets/app.js?v=51"></script>
+    <script type="module" src="assets/app.js?v=67"></script>
 </body>
 </html>

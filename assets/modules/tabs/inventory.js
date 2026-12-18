@@ -2,7 +2,7 @@
 // Модуль без сборки: получает общий app из core и возвращает свои функции.
 
 export function createInventoryTab(app) {
-    const { SUPABASE_READY, client, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, ITEM_TYPES, state, el, esc, plural, currentChannel, currentInventory, itemMeta, toast, formatMoney, mapInventoryRow, attachSellPrices, fishImageUrl, initInventoryImages } = app;
+    const { SUPABASE_READY, client, shortError, inventoryLimitForLevel, RARITY, RARITY_EFFECT_ICONS, ARTIFACT_TYPES, LOOT_LABELS, RARITY_LABELS, ITEM_TYPES, state, el, esc, plural, currentChannel, currentInventory, toast, formatMoney, loadInventory, fishImageUrl, initInventoryImages } = app;
     const renderProfile = (...args) => app.renderProfile(...args);
 
     /* Активные баффы расходников. Данные — player_buffs, время считаем
@@ -199,6 +199,19 @@ export function createInventoryTab(app) {
         `;
     }
 
+    let chancesRefreshPending = false;
+    let chancesRefreshTimer = null;
+
+    function finishChancesRefresh() {
+        chancesRefreshPending = false;
+        if (chancesRefreshTimer) {
+            clearTimeout(chancesRefreshTimer);
+            chancesRefreshTimer = null;
+        }
+        const button = document.querySelector('[data-action="refresh-chances"]');
+        if (button) button.disabled = false;
+    }
+
     async function requestChancesRefresh(channelId) {
         if (!SUPABASE_READY || !client || state.demo || !channelId) return;
         const button = document.querySelector('[data-action="refresh-chances"]');
@@ -207,32 +220,66 @@ export function createInventoryTab(app) {
             const { error } = await client.rpc('request_chances_refresh', { p_channel_id: Number(channelId) });
             if (error) throw error;
             toast('Запрос отправлен. Бот пересчитает шансы в течение нескольких секунд.');
-            const channel = currentChannel();
-            const previous = channel ? channel.chancesUpdatedAt : null;
-            // Опрашиваем player_chances до изменения updated_at (макс ~30 с).
-            const started = Date.now();
-            const timer = setInterval(async () => {
-                if (Date.now() - started > 30000) { clearInterval(timer); if (button) button.disabled = false; return; }
-                if (!state.channelId) { clearInterval(timer); if (button) button.disabled = false; return; }
-                const { data } = await client
-                    .from('player_chances')
-                    .select('types,rarities_if_fish,updated_at')
-                    .eq('channel_id', state.channelId)
-                    .eq('user_id', state.userId)
-                    .maybeSingle();
-                if (data && data.updated_at && data.updated_at !== previous) {
-                    clearInterval(timer);
-                    const ch = currentChannel();
-                    if (ch) { ch.chances = data; ch.chancesUpdatedAt = data.updated_at; }
-                    renderChances();
-                    toast('Шансы обновлены.');
-                    if (button) button.disabled = false;
-                }
-            }, 2000);
+            chancesRefreshPending = true;
+            if (chancesRefreshTimer) clearTimeout(chancesRefreshTimer);
+            chancesRefreshTimer = setTimeout(finishChancesRefresh, 30000);
         } catch (error) {
             toast(`Не удалось запросить пересчёт: ${shortError(error)}`);
             if (button) button.disabled = false;
         }
+    }
+
+    /* Realtime: бот обновил player_chances — сразу показываем новые шансы без опроса. */
+    function subscribeChances() {
+        if (!SUPABASE_READY || !client || state.demo || !state.session || state.chancesChannel) return;
+        try {
+            state.chancesChannel = client
+                .channel('player-chances')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'player_chances' },
+                    (payload) => {
+                        const row = payload.new && Object.keys(payload.new).length
+                            ? payload.new
+                            : payload.old;
+                        if (!row || row.channel_id == null) return;
+                        if (row.user_id != null && state.userId != null
+                            && String(row.user_id) !== String(state.userId)) return;
+
+                        const channel = state.channels.find((entry) => entry.id === String(row.channel_id));
+                        if (!channel) return;
+
+                        if (payload.eventType === 'DELETE') {
+                            channel.chances = null;
+                            channel.chancesUpdatedAt = null;
+                        } else {
+                            channel.chances = {
+                                types: row.types,
+                                rarities_if_fish: row.rarities_if_fish,
+                                updated_at: row.updated_at
+                            };
+                            channel.chancesUpdatedAt = row.updated_at || null;
+                        }
+
+                        if (currentChannel() !== channel) return;
+                        renderChances();
+                        const wasPending = chancesRefreshPending;
+                        finishChancesRefresh();
+                        if (wasPending) toast('Шансы обновлены.');
+                    }
+                )
+                .subscribe();
+        } catch (error) {
+            console.warn('player_chances realtime:', error.message);
+        }
+    }
+
+    function unsubscribeChances() {
+        if (state.chancesChannel && client) {
+            try { client.removeChannel(state.chancesChannel); } catch (e) { /* приватный режим */ }
+        }
+        state.chancesChannel = null;
+        finishChancesRefresh();
     }
 
     function filteredInventory() {
@@ -362,59 +409,15 @@ export function createInventoryTab(app) {
         }
     }
 
-    function parseModifiers(raw) {
-    if (!raw) return {};
-    if (typeof raw === 'string') {
-        try {
-            const parsed = JSON.parse(raw);
-            return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
-        } catch (e) {
-            return {};
-        }
-    }
-    return (typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
-    }
-
-    function equipmentModsFor(item) {
-        if (!item) return null;
-        /* Сначала модификаторы самого предмета (демо-данные и shop_items),
-           затем — справочник items_public (единственный источник истины). */
-        if (item.type_modifiers || item.rarity_modifiers) {
-            return {
-                type: parseModifiers(item.type_modifiers),
-                rarity: parseModifiers(item.rarity_modifiers)
-            };
-        }
-        const meta = itemMeta(item.item_id || item.id);
-        if (meta && (meta.type_modifiers || meta.rarity_modifiers)) {
-            return {
-                type: parseModifiers(meta.type_modifiers),
-                rarity: parseModifiers(meta.rarity_modifiers)
-            };
-        }
-        /* Fallback для строк с суффиксом: ищем базовый id в справочнике. */
-        const id = String(item.item_id || item.id || '').replace(/_\d+$/, '');
-        const baseMeta = itemMeta(id);
-        if (baseMeta && (baseMeta.type_modifiers || baseMeta.rarity_modifiers)) {
-            return {
-                type: parseModifiers(baseMeta.type_modifiers),
-                rarity: parseModifiers(baseMeta.rarity_modifiers)
-            };
-        }
-        return null;
-    }
-
     function equipmentModChips(item) {
-        const mods = equipmentModsFor(item);
-        if (!mods) return '';
         const chips = [];
         const typeEmoji = { fish: '🐟', trash: '🟤', treasure: '🪎', empty: '💨' };
-        for (const [key, value] of Object.entries(mods.type || {})) {
+        for (const [key, value] of Object.entries(item.type_modifiers || {})) {
             const num = Number(value);
             if (!Number.isFinite(num) || num === 1) continue;
             chips.push(`<span class="inv-effect-chip" title="${esc('Множитель типа «' + key + '»: ' + Math.round(num * 100) + '%')}">${esc((typeEmoji[key] || key) + '×' + Math.round(num * 100) + '%')}</span>`);
         }
-        for (const [key, value] of Object.entries(mods.rarity || {})) {
+        for (const [key, value] of Object.entries(item.rarity_modifiers || {})) {
             const num = Number(value);
             if (!Number.isFinite(num) || num === 1) continue;
             const icon = RARITY_EFFECT_ICONS[key] || '';
@@ -423,19 +426,21 @@ export function createInventoryTab(app) {
         return chips.length ? `<div class="inv-effects">${chips.join('')}</div>` : '';
     }
 
-    /* Пойманная рыба: у неё есть картинка и карточка в коллекции.
-       Мусор и сокровища тоже лежат с item_type FISH, но их не трогаем. */
     function isCaughtFish(item) {
-        if (item.item_type !== 'FISH') return false;
-        const kind = String(item.kind || '').toLowerCase();
-        if (kind) return kind === 'fish';
-        const rarity = String(item.rarity || '').toLowerCase();
-        return rarity !== 'trash' && rarity !== 'treasure';
+        return item.item_type === 'FISH';
+    }
+
+    function isCaughtTreasure(item) {
+        return item.item_type === 'TREASURE';
     }
 
     function renderItemCard(item) {
         const meta = ITEM_TYPES[item.item_type] || { label: item.item_type, icon: '❔', equippable: false };
         const rarity = RARITY[item.rarity] || RARITY.empty;
+        const rarityLabel = RARITY_LABELS[item.rarity] || item.rarity;
+        const subtitle = String(rarityLabel).toLowerCase() === String(meta.label).toLowerCase()
+            ? meta.label
+            : `${rarityLabel} · ${meta.label}`;
         const isHidden = String(item.rarity || '').toLowerCase() === 'hidden';
         const id = String(item.id);
 
@@ -474,9 +479,12 @@ export function createInventoryTab(app) {
         const iconHtml = fishUrl
             ? `<div class="inv-icon inv-icon-fish"><span class="inv-icon-emoji">${meta.icon}</span><img class="inv-icon-img" data-src="${esc(fishUrl)}" alt="" loading="lazy" /></div>`
             : `<div class="inv-icon">${meta.icon}</div>`;
+        const caughtTreasure = isCaughtTreasure(item);
         const collectionButton = caughtFish
             ? `<button class="btn-admin" data-action="open-collection-fish" data-fish-id="${esc(String(item.item_id || ''))}" data-fish-name="${esc(String(item.name || ''))}" data-fish-rarity="${esc(String(item.rarity || ''))}" title="Открыть карточку этой рыбы в коллекции">В коллекции</button>`
-            : '';
+            : (caughtTreasure
+                ? `<button class="btn-admin" data-action="open-collection-treasure" data-item-id="${esc(String(item.item_id || ''))}" data-item-name="${esc(String(item.name || ''))}" data-item-rarity="${esc(String(item.rarity || ''))}" title="Открыть карточку этого сокровища в коллекции">В коллекции</button>`
+                : '');
         /* Замок продажи: открытый — рыбу можно продать, закрытый — нельзя.
            Подсказка при наведении объясняет, что значит значок. */
         const lockTitle = item.sell_locked
@@ -486,9 +494,9 @@ export function createInventoryTab(app) {
             ? `<button class="inv-lock${item.sell_locked ? ' is-locked' : ''}" type="button" data-action="toggle-sell-lock" data-id="${esc(id)}" aria-pressed="${item.sell_locked ? 'true' : 'false'}" aria-label="${esc(lockTitle)}" title="${esc(lockTitle)}">${item.sell_locked ? '🔒' : '🔓'}</button>`
             : '';
 
-        /* Цена — из RPC inventory_sell_prices, то есть ровно та, что выплатит sell_item. */
-        const hasSellPrice = !isHidden && item.sell_price != null && Number.isFinite(Number(item.sell_price));
-        const priceLabel = item.item_type === 'FISH' ? 'Цена' : 'Цена продажи';
+        /* Цена — из my_inventory, то есть ровно та, что выплатит sell_item. */
+        const hasSellPrice = item.sell_price != null;
+        const priceLabel = ['FISH', 'TRASH', 'TREASURE'].includes(item.item_type) ? 'Цена' : 'Цена продажи';
         const priceBlock = hasSellPrice
             ? `<div class="inv-info-block">${esc(`${priceLabel}: ${formatMoney(item.sell_price)}`)}</div>`
             : '';
@@ -504,11 +512,11 @@ export function createInventoryTab(app) {
                     ${iconHtml}
                     <div class="inv-title">
                         <div class="inv-name">${esc(item.name)}</div>
-                        <div class="inv-rarity" style="color:${rarity.color}">${esc(RARITY_LABELS[item.rarity] || item.rarity)} · ${meta.label}</div>
+                        <div class="inv-rarity" style="color:${rarity.color}">${esc(subtitle)}</div>
                     </div>
                     ${item.quantity > 1 ? `<div class="inv-qty">×${Number(item.quantity)}</div>` : ''}
                 </div>
-                ${(item.item_type === 'FISH' || (ITEM_TYPES[item.item_type] && ITEM_TYPES[item.item_type].equippable)) && item.meta
+                ${((['FISH', 'TRASH', 'TREASURE'].includes(item.item_type) || (ITEM_TYPES[item.item_type] && ITEM_TYPES[item.item_type].equippable)) && item.meta)
                     ? item.meta.split(' · ').filter(Boolean).map((part) => `<div class="inv-info-block">${esc(part)}</div>`).join('')
                     : `<div class="inv-meta">${esc(item.meta || '')}</div>`}
                 ${priceBlock}
@@ -558,18 +566,10 @@ export function createInventoryTab(app) {
     /* Массовая продажа повторяет !продать без аргументов: только рыба и
        сокровища, без мусора, тайной рыбы, надетого и проклятого. */
     function sellableLoot() {
-        return currentInventory().filter((item) => {
-            const kind = String(item.kind || '').toLowerCase();
-            if (kind) {
-                if (kind !== 'fish' && kind !== 'treasure') return false;
-            } else if (item.item_type !== 'FISH') {
-                return false;
-            }
-
-            const rarity = String(item.rarity || '').toLowerCase();
-            if (rarity === 'trash' || rarity === 'hidden') return false;
-            return !item.is_equipped && !item.cursed && !item.sell_locked;
-        });
+        return currentInventory().filter((item) =>
+            (item.item_type === 'FISH' || item.item_type === 'TREASURE')
+            && item.rarity !== 'hidden'
+            && !item.is_equipped && !item.cursed && !item.sell_locked);
     }
 
     function updateSellAllButton(available = null) {
@@ -684,21 +684,11 @@ export function createInventoryTab(app) {
     async function reloadInventory(channelId) {
         const channel = state.channels.find((entry) => entry.id === String(channelId));
         if (!channel || !SUPABASE_READY || !state.userId) return;
-
-        const { data, error } = await client
-            .from('inventory')
-            .select('id,item_id,item_type,quantity,meta,is_equipped,expires_at')
-            .eq('channel_id', channelId)
-            .eq('user_id', state.userId)
-            .order('item_type')
-            .order('id');
-        if (error) {
-            console.warn('inventory:', error.message);
-            return;
+        try {
+            channel.inventory = await loadInventory(channelId);
+        } catch (error) {
+            console.warn('my_inventory:', error.message);
         }
-
-        channel.inventory = (data || []).map(mapInventoryRow);
-        await attachSellPrices(channel, channelId);
     }
 
     /* Очистка артефакта: свиток или гадалка. Всю механику и ролл
@@ -810,8 +800,8 @@ export function createInventoryTab(app) {
         toast(`Продано: ${item.name} (+${formatMoney(data && data.gold)})`);
     }
 
-    /* Массовая продажа: каждая строка продаётся тем же RPC sell_item, поэтому
-       цена, владелец и запреты остаются на стороне базы. */
+    /* Массовая продажа одним RPC sell_all_loot: цена, владелец, запреты и
+       начисление считает база; инвентарь обновляется по списку проданных строк. */
     async function sellAllLoot() {
         if (state.sellAllInFlight) return;
 
@@ -840,29 +830,19 @@ export function createInventoryTab(app) {
         const button = el('sell-all-loot');
         if (button) button.disabled = true;
 
-        let soldCount = 0;
-        let soldGold = 0;
-        let newBalance = null;
+        let result = null;
         let failure = null;
         try {
-            for (const item of items) {
-                const { data, error } = await client.rpc('sell_item', {
-                    p_inventory_id: Number(item.id),
-                    p_quantity: null
-                });
+            const { data, error } = await client.rpc('sell_all_loot', {
+                p_channel_id: Number(channel.id)
+            });
 
-                if (error) {
-                    failure = shortError(error);
-                    break;
-                }
-                if (!data || data.ok !== true) {
-                    failure = (data && data.message) || (data && data.error) || 'не удалось продать предмет';
-                    break;
-                }
-
-                soldCount += Number(data.quantity) || Number(item.quantity) || 1;
-                soldGold += Number(data.gold) || 0;
-                if (data.balance != null) newBalance = Number(data.balance) || 0;
+            if (error) {
+                failure = shortError(error);
+            } else if (!data || data.ok !== true) {
+                failure = (data && data.error) || (data && data.message) || 'не удалось продать предметы';
+            } else {
+                result = data;
             }
         } catch (error) {
             console.error(error);
@@ -871,28 +851,37 @@ export function createInventoryTab(app) {
             state.sellAllInFlight = false;
         }
 
-        if (newBalance != null) channel.player.balance = newBalance;
-
-        try {
-            await reloadInventory(channel.id);
-        } catch (error) {
-            console.error(error);
+        if (result) {
+            const soldIds = new Set((result.items || []).map((entry) => String(entry.inventoryId)));
+            channel.inventory = channel.inventory.filter((entry) => !soldIds.has(String(entry.id)));
+            if (result.balance != null) channel.player.balance = Number(result.balance) || 0;
         }
+
         renderProfile();
         renderInventory();
         renderArtifacts();
         renderLoadout();
         updateSellAllButton();
 
-        if (soldCount > 0) {
-            const suffix = failure ? `. Остановлено: ${failure}` : '';
-            toast(`Продано ${soldCount} ${plural(soldCount, 'предмет', 'предмета', 'предметов')} на ${formatMoney(soldGold)}${suffix}`);
-        } else {
+        if (!result) {
             toast(`Не удалось продать: ${failure || 'неизвестная ошибка'}`);
+            return;
         }
+
+        const soldCount = Number(result.sold) || 0;
+        const soldGold = Number(result.gold) || 0;
+        if (soldCount > 0) {
+            toast(`Продано ${soldCount} ${plural(soldCount, 'предмет', 'предмета', 'предметов')} на ${formatMoney(soldGold)}`);
+            return;
+        }
+        const skipped = result.skipped || {};
+        const skippedCount = (Number(skipped.unique) || 0) + (Number(skipped.hidden) || 0);
+        toast(skippedCount > 0
+            ? 'Обычной рыбы и сокровищ для продажи нет: уникальные и тайные не продаются'
+            : 'Нет рыбы или сокровищ для продажи');
     }
 
     /* Демо-аквариум: те же рыбы, что в коллекции, плюс повторы — видно стаю. */
 
-    return { buffRemaining, renderBuffs, renderLoadout, chancePercent, chanceRow, renderChances, requestChancesRefresh, filteredInventory, formatArtifactEffect, formatArtifactEffects, formatArtifactEffectRange, artifactEffectTooltip, parseModifiers, equipmentModsFor, equipmentModChips, renderItemCard, renderInventory, sellableLoot, updateSellAllButton, renderArtifacts, setFilter, changeEquipment, toggleSellLock, reloadInventory, cleanseCursedArtifact, sellItem, sellAllLoot };
+    return { buffRemaining, renderBuffs, renderLoadout, chancePercent, chanceRow, renderChances, requestChancesRefresh, subscribeChances, unsubscribeChances, filteredInventory, formatArtifactEffect, formatArtifactEffects, formatArtifactEffectRange, artifactEffectTooltip, equipmentModChips, renderItemCard, renderInventory, sellableLoot, updateSellAllButton, renderArtifacts, setFilter, changeEquipment, toggleSellLock, reloadInventory, cleanseCursedArtifact, sellItem, sellAllLoot };
 }

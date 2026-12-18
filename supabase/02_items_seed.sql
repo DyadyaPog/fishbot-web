@@ -3,7 +3,7 @@
 --
 -- Сгенерировано из конфигов бота fishBot/src/config/:
 --   loot-table.json, fishing-equipment.json, artifacts.json, consumables.json.
--- Записей: 216 (без пустых забросов).
+-- Записей: 238 (без пустых забросов).
 -- Запускать после 01_items.sql. Повторный запуск обновляет name/rarity/price/kind/description/level_required/max_uses.
 -- ============================================================================
 
@@ -145,6 +145,28 @@ insert into items (id, name, rarity, price, kind, description, level_required, m
     ('styrofoam', 'Кусок пенопласта', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('toy_boat', 'Пластиковый кораблик', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('paint_can', 'Банка из-под краски', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('rusty_pot', 'Ржавая кастрюля', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('single_earphone', 'Один наушник', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('old_felt_boot', 'Старый валенок', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('sprats_can', 'Банка из-под шпрот', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('plastic_fork', 'Пластиковая вилка', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('broken_umbrella', 'Сломанный зонтик', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('rubber_galosh', 'Резиновая галоша', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('satellite_dish', 'Спутниковая тарелка', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('plastic_basin', 'Пластиковый тазик', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('broken_compass', 'Разбитый компас', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('toy_soldier', 'Пластмассовый солдатик', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('rusty_hook', 'Ржавый крючок', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('broken_fan', 'Сломанный вентилятор', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('old_diary', 'Старый дневник', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('broken_mouse', 'Сломанная компьютерная мышка', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('broken_toaster', 'Сломанный тостер', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('bike_pedal', 'Велосипедная педаль', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('broken_racket', 'Сломанная ракетка', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('ragged_net', 'Клок рыбацкой сети', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('rudder_piece', 'Обломок руля', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('rusty_sickle', 'Ржавый серп', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('old_thermometer', 'Старый термометр', 'trash', 0, 'trash', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('old_coin', 'Древняя монета', 'common', 30, 'treasure', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('lost_diary', 'Затерянный дневник', 'common', 33, 'treasure', null, 1, null, '{}'::jsonb, '{}'::jsonb),
     ('silver_ring', 'Серебряное кольцо', 'common', 36, 'treasure', null, 1, null, '{}'::jsonb, '{}'::jsonb),

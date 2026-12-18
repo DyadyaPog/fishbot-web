@@ -1,20 +1,12 @@
-// Вкладка «Коллекция»: разметка, действия и обработчики.
+// Вкладки «Коллекция» (рыба) и «Сокровища»: карточки по редкостям, звёзды за уловы.
 // Модуль без сборки: получает общий app из core и возвращает свои функции.
 
 /* Русские подписи типов — общий список с аквариумом. */
 const MODULE_VERSION = new URL(import.meta.url).search;
 const { FISH_TYPE_LABELS, typeEffectLabel } = await import(`../aquarium-types.js${MODULE_VERSION}`);
 
-/* Звёзды вида: сколько раз рыбу поймали. */
+/* Звёзды вида: сколько раз предмет поймали. */
 const STAR_THRESHOLDS = [1, 5, 15, 40, 100];
-
-function positiveNumber(...values) {
-    for (const value of values) {
-        const number = Number(value);
-        if (Number.isFinite(number) && number > 0) return number;
-    }
-    return 0;
-}
 
 function formatWeight(grams) {
     const value = Number(grams) || 0;
@@ -37,30 +29,19 @@ function catchStars(count) {
     return stars;
 }
 
-/* Поля карточки: демо-рыба несёт их сама, настоящая — из my_caught_fish_stats. */
-function fishFields(fish) {
+/* Поля карточки: демо-предмет и строка my_collection несут одни и те же поля. */
+function itemFields(item) {
     return {
-        minWeight: positiveNumber(fish.minWeight, fish.min_weight),
-        maxWeight: positiveNumber(fish.maxWeight, fish.max_weight),
-        minPrice: positiveNumber(fish.minPrice, fish.min_price),
-        maxPrice: positiveNumber(fish.maxPrice, fish.max_price),
-        price: positiveNumber(fish.price),
-        fishType: String(fish.fishType || fish.fish_type || '')
+        minWeight: Number(item.minWeight) || 0,
+        maxWeight: Number(item.maxWeight) || 0,
+        minPrice: Number(item.minPrice) || 0,
+        maxPrice: Number(item.maxPrice) || 0,
+        fishType: String(item.fishType || '')
     };
 }
 
 export function createCollectionTab(app) {
-    const { RARITY, RARITY_LABELS, DEMO_FISH, state, el, esc, currentChannel, RARITY_ORDER, ensureImageCacheVersion, fishImageUrl, initCollectionImages } = app;
-
-    /* Счётчики уловов: карта id → число уловов. */
-    function caughtCountsOf(channel) {
-        return channel && channel.caughtFish instanceof Map ? channel.caughtFish : new Map();
-    }
-
-    /* Вес, цена и тип — только для пойманных видов, из ответа RPC. */
-    function caughtDetailsOf(channel) {
-        return channel && channel.fishDetails instanceof Map ? channel.fishDetails : new Map();
-    }
+    const { RARITY, RARITY_LABELS, DEMO_FISH, DEMO_TREASURES, state, el, esc, currentChannel, RARITY_ORDER, ensureImageCacheVersion, fishImageUrl, treasureImageUrl, initCollectionImages } = app;
 
     /* Строка под названием: звёзды и число уловов. */
     function starsHtml(count) {
@@ -87,23 +68,19 @@ export function createCollectionTab(app) {
         `;
     }
 
-    /* Статы карточки: цена, вес, тип. */
-    function detailsHtml(fish) {
-        const fields = fishFields(fish);
+    /* Статы карточки: цена, вес, тип. У сокровищ есть только цена. */
+    function detailsHtml(item) {
+        const fields = itemFields(item);
         const rows = [];
 
-        /* В демо есть диапазон, из базы приходит одна каталожная цена. */
-        let price = '';
-        if (fields.minPrice > 0 && fields.maxPrice > 0) {
-            price = fields.minPrice === fields.maxPrice
-                ? `${formatMoney(fields.minPrice)} 💰`
-                : `${formatMoney(fields.minPrice)}–${formatMoney(fields.maxPrice)} 💰`;
-        } else if (fields.maxPrice > 0) {
-            price = `${formatMoney(fields.maxPrice)} 💰`;
-        } else if (fields.price > 0) {
-            price = `${formatMoney(fields.price)} 💰`;
+        const low = fields.minPrice || fields.maxPrice;
+        const high = fields.maxPrice || fields.minPrice;
+        if (low > 0 && high > 0) {
+            const price = low === high
+                ? `${formatMoney(low)} 💰`
+                : `${formatMoney(low)}–${formatMoney(high)} 💰`;
+            rows.push(detailRow('Цена', esc(price)));
         }
-        if (price) rows.push(detailRow('Цена', esc(price)));
 
         const minWeight = formatWeight(fields.minWeight);
         const maxWeight = formatWeight(fields.maxWeight);
@@ -124,15 +101,13 @@ export function createCollectionTab(app) {
         return rows.length ? `<div class="collection-details">${rows.join('')}</div>` : '';
     }
 
-    let collectionTogglesBound = false;
-
     /* Раскрыть все свёрнутые родительские блоки карточки. */
-    function expandCollectionAncestors(card) {
+    function expandCollectionAncestors(card, framesSelector) {
         let node = card;
         while (node && node !== document.body) {
             if (node.hasAttribute && node.hasAttribute('data-collection-body') && node.hidden) {
                 node.hidden = false;
-                const button = document.querySelector(`#collection-frames [data-collection-toggle="${CSS.escape(node.dataset.collectionBody)}"]`);
+                const button = document.querySelector(`${framesSelector} [data-collection-toggle="${CSS.escape(node.dataset.collectionBody)}"]`);
                 if (button) {
                     button.setAttribute('aria-expanded', 'true');
                     button.classList.remove('collapsed');
@@ -143,11 +118,9 @@ export function createCollectionTab(app) {
     }
 
     /* Сворачивание блоков: заголовок-кнопка меняет только свой блок. */
-    function bindCollectionToggles() {
-        if (collectionTogglesBound) return;
-        collectionTogglesBound = true;
-        const frames = el('collection-frames');
-        if (!frames) return;
+    function bindCollectionToggles(frames) {
+        if (!frames || frames.dataset.togglesBound === '1') return;
+        frames.dataset.togglesBound = '1';
         frames.addEventListener('click', (event) => {
             const button = event.target.closest('[data-collection-toggle]');
             if (!button) return;
@@ -161,52 +134,46 @@ export function createCollectionTab(app) {
         });
     }
 
-    function renderCollection() {
+    /* Общая отрисовка коллекции: рыба и сокровища отличаются только данными. */
+    function renderFrames(options) {
         ensureImageCacheVersion().catch(() => {});
-        const framesContainer = el('collection-frames');
-        const progress = el('collection-progress');
+        const framesContainer = el(options.framesId);
+        const progress = el(options.progressId);
         if (!framesContainer) return;
 
         const channel = currentChannel();
-        const caught = caughtCountsOf(channel);
-        const details = caughtDetailsOf(channel);
-
-        /* Без списка пойманных видов нельзя показать коллекцию: иначе имена
-           рыб пришлось бы заменить их id или показать все виды закрытыми. */
-        if (!state.demo && channel && channel.fishStatsError) {
+        if (!channel) return;
+        if (!state.demo && channel.loadError) {
             if (progress) progress.textContent = '—';
             framesContainer.innerHTML = '<div class="empty-state">Не удалось загрузить коллекцию. Обновите страницу.</div>';
             return;
         }
+        const caught = channel[options.caughtField];
+        const details = channel[options.detailsField];
 
         /* В демо все виды известны. В кабинете — только пойманные: закрытые
            виды приходят числом, без имён, редкости и картинок. */
-        let fishList = [];
+        let list = [];
         let total = 0;
         if (state.demo) {
-            fishList = DEMO_FISH || [];
-            total = fishList.length;
+            list = options.demo || [];
+            total = list.length;
         } else {
-            fishList = [...details.values()];
-            total = Math.max(0, Number(channel && channel.fishTotal) || fishList.length);
+            list = [...details.values()];
+            total = Math.max(0, Number(options.totalOf(channel)) || list.length);
         }
 
         // Группировка по редкости.
         const groups = new Map();
         RARITY_ORDER.forEach((r) => groups.set(r, []));
-        fishList.forEach((fish) => {
-            const r = String(fish.rarity || 'common').toLowerCase();
+        list.forEach((entry) => {
+            const r = String(entry.rarity || 'common').toLowerCase();
             if (!groups.has(r)) groups.set(r, []);
-            groups.get(r).push(fish);
+            groups.get(r).push(entry);
         });
 
-        const caughtCount = fishList.filter((f) => caught.has(String(f.id))).length;
-        const totalKnown = state.demo || !(channel && channel.fishTotalError);
-        if (progress) {
-            progress.textContent = totalKnown
-                ? `${caughtCount} / ${total} поймано`
-                : `${caughtCount} поймано`;
-        }
+        const caughtCount = list.filter((entry) => caught.has(String(entry.id))).length;
+        if (progress) progress.textContent = `${caughtCount} / ${total} ${options.progressLabel}`;
 
         const lockedCard = (color) => `
             <div class="collection-card locked" style="--rarity-color:${color}; border-left-color:${color}">
@@ -217,43 +184,41 @@ export function createCollectionTab(app) {
             </div>
         `;
 
-        const rarityTotals = channel && channel.fishRarityTotals instanceof Map
-            ? channel.fishRarityTotals
-            : new Map();
+        const rarityTotals = channel[options.rarityTotalsField];
         const framesHtml = RARITY_ORDER
             .filter((r) => (groups.get(r) || []).length > 0 || (rarityTotals.get(r) || 0) > 0)
             .map((rarityKey) => {
                 const items = groups.get(rarityKey) || [];
                 const rarityTotal = Math.max(items.length, Number(rarityTotals.get(rarityKey)) || 0);
-                const rarityCaught = items.filter((f) => caught.has(String(f.id))).length;
+                const rarityCaught = items.filter((entry) => caught.has(String(entry.id))).length;
                 const rarityInfo = RARITY[rarityKey] || RARITY.common;
                 const label = RARITY_LABELS[rarityKey] || rarityKey;
-                const caughtCards = items.map((fish) => {
-                    const count = Math.max(0, Number(caught.get(String(fish.id))) || 0);
+                const caughtCards = items.map((entry) => {
+                    const count = Math.max(0, Number(caught.get(String(entry.id))) || 0);
                     const isCaught = count > 0;
                     if (isCaught) {
-                        const url = fishImageUrl(fish);
-                        const description = fish.description || '';
+                        const url = options.imageUrl(entry);
+                        const description = entry.description || '';
                         const desc = description
                             ? `<div class="collection-desc"><div class="item-meta">${esc(description)}</div></div>`
                             : '';
                         return `
-                            <div class="collection-card caught" data-fish-id="${esc(String(fish.id ?? ''))}" data-fish-name="${esc(String(fish.name || ''))}" data-fish-rarity="${esc(String(fish.rarity || ''))}" style="--rarity-color:${rarityInfo.color}; border-left-color:${rarityInfo.color}">
+                            <div class="collection-card caught" data-item-id="${esc(String(entry.id ?? ''))}" data-fish-id="${esc(String(entry.id ?? ''))}" data-fish-name="${esc(String(entry.name || ''))}" data-fish-rarity="${esc(String(entry.rarity || ''))}" style="--rarity-color:${rarityInfo.color}; border-left-color:${rarityInfo.color}">
                                 <div class="collection-img-wrap">
                                     <img class="collection-img" data-src="${esc(url)}" alt="" loading="lazy" />
                                 </div>
                                 <div class="collection-card-head">
-                                    <div class="collection-name">${esc(fish.name || 'Название недоступно')}</div>
+                                    <div class="collection-name">${esc(entry.name || 'Название недоступно')}</div>
                                     ${starsHtml(count)}
                                 </div>
-                                ${detailsHtml(fish)}
+                                ${detailsHtml(entry)}
                                 ${desc}
                             </div>
                         `;
                     }
                     return lockedCard(rarityInfo.color);
                 }).join('');
-                /* Не пойманные виды этого редкости — среди пойманных, с вопросиками. */
+                /* Не пойманные виды этой редкости — среди пойманных, с вопросиками. */
                 const uncaughtHere = Math.max(0, rarityTotal - items.length);
                 const lockedCards = Array.from({ length: uncaughtHere }, () => lockedCard(rarityInfo.color)).join('');
                 const cards = caughtCards + lockedCards;
@@ -272,27 +237,54 @@ export function createCollectionTab(app) {
             }).join('');
 
         framesContainer.innerHTML = framesHtml || '<div class="empty-state">Коллекция пуста</div>';
-        bindCollectionToggles();
+        bindCollectionToggles(framesContainer);
         initCollectionImages();
     }
 
+    function renderCollection() {
+        renderFrames({
+            framesId: 'collection-frames',
+            progressId: 'collection-progress',
+            caughtField: 'caughtFish',
+            detailsField: 'fishDetails',
+            rarityTotalsField: 'fishRarityTotals',
+            totalOf: (channel) => Number(channel.fishTotal) || 0,
+            demo: DEMO_FISH,
+            imageUrl: fishImageUrl,
+            progressLabel: 'поймано'
+        });
+    }
 
-    /* Переход из инвентаря: прокручиваем к карточке рыбы и мигаем ею.
+    function renderTreasures() {
+        renderFrames({
+            framesId: 'treasure-frames',
+            progressId: 'treasure-progress',
+            caughtField: 'caughtTreasure',
+            detailsField: 'treasureDetails',
+            rarityTotalsField: 'treasureRarityTotals',
+            totalOf: (channel) => Number(channel.treasureTotal) || 0,
+            demo: DEMO_TREASURES,
+            imageUrl: treasureImageUrl,
+            progressLabel: 'собрано'
+        });
+    }
+
+    /* Переход из инвентаря: прокручиваем к карточке и мигаем ею.
        Ищем по id вида, затем по имени — в демо id инвентаря и коллекции
-       не совпадают. Возвращает false, если рыбы в коллекции нет. */
-    function focusFish(fishId, fishName, fishRarity) {
-        const cards = Array.from(document.querySelectorAll('#collection-frames .collection-card.caught'));
-        const id = String(fishId || '');
-        const name = String(fishName || '').toLowerCase();
-        const rarity = String(fishRarity || '').toLowerCase();
-        const card = cards.find((entry) => id && entry.dataset.fishId === id)
+       могут не совпадать. Возвращает false, если карточки в коллекции нет. */
+    function focusCard(framesSelector, itemId, itemName, itemRarity) {
+        const cards = Array.from(document.querySelectorAll(`${framesSelector} .collection-card.caught`));
+        const id = String(itemId || '');
+        const name = String(itemName || '').toLowerCase();
+        const rarity = String(itemRarity || '').toLowerCase();
+        const card = cards.find((entry) => id && (entry.dataset.itemId === id || entry.dataset.fishId === id))
             || cards.find((entry) => name && String(entry.dataset.fishName || '').toLowerCase() === name)
             /* Демо: id инвентаря и коллекции разные — ищем по редкости. */
             || cards.find((entry) => rarity && String(entry.dataset.fishRarity || '').toLowerCase() === rarity);
         if (!card) return false;
 
         /* Карточка в свёрнутом блоке скрыта: сначала раскрываем блоки. */
-        expandCollectionAncestors(card);
+        expandCollectionAncestors(card, framesSelector);
         card.scrollIntoView({ behavior: 'smooth', block: 'center' });
         card.classList.remove('fish-flash');
         /* Перезапуск анимации, если по этой же карточке нажали снова. */
@@ -302,5 +294,13 @@ export function createCollectionTab(app) {
         return true;
     }
 
-    return { renderCollection, focusFish };
+    function focusFish(fishId, fishName, fishRarity) {
+        return focusCard('#collection-frames', fishId, fishName, fishRarity);
+    }
+
+    function focusTreasure(itemId, itemName, itemRarity) {
+        return focusCard('#treasure-frames', itemId, itemName, itemRarity);
+    }
+
+    return { renderCollection, renderTreasures, focusFish, focusTreasure };
 }
