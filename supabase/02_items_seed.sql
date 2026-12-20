@@ -242,12 +242,12 @@ insert into items (id, name, rarity, price, kind, description, level_required, m
     ('art_world_anchor', 'Якорь мира', 'mythic', 400000, 'artifact', 'Держит на месте целый залив. Сокровища собираются сами, но вместе с ними — пустота и расходы.', 50, null, '{}'::jsonb, '{}'::jsonb),
     ('art_star_scale', 'Звёздная чешуя', 'mythic', 400000, 'artifact', 'Упала с неба в воду. Обычно только мешает ловить, но в редкий момент притягивает мифическую рыбу.', 50, null, '{}'::jsonb, '{}'::jsonb),
     ('scroll_of_cleansing', 'Свиток очищения', 'rare', 0, 'consumable', 'Сжигает проклятие артефакта и заново роллит его обычные эффекты', 1, null, '{}'::jsonb, '{}'::jsonb),
-    ('tonic_bite', 'Настойка клёва', 'uncommon', 0, 'consumable', 'На 25 минут рыба клюёт заметно чаще, а пустых забросов меньше', 1, null, '{}'::jsonb, '{}'::jsonb),
-    ('incense_treasure', 'Благовоние кладоискателя', 'rare', 0, 'consumable', 'На 25 минут сокровища попадаются чаще и редкие находки тоже чаще', 1, null, '{}'::jsonb, '{}'::jsonb),
-    ('gold_dust', 'Золотая пыль', 'rare', 0, 'consumable', 'На 25 минут каждый заброс приносит дополнительное золото', 1, null, '{}'::jsonb, '{}'::jsonb),
-    ('beer', 'Пиво', 'uncommon', 0, 'consumable', 'На 20 минут опыт за улов растёт в полтора раза', 1, null, '{}'::jsonb, '{}'::jsonb),
-    ('spirit_feast', 'Пиршество духов', 'epic', 0, 'consumable', 'На 30 минут даёт и золото за заброс, и прибавку к опыту', 1, null, '{}'::jsonb, '{}'::jsonb),
-    ('poseidon_gift', 'Дар Посейдона', 'legendary', 0, 'consumable', 'На 12 минут легендарная и мифическая рыба попадается заметно чаще', 1, null, '{}'::jsonb, '{}'::jsonb)
+    ('tonic_bite', 'Настойка клёва', 'uncommon', 2000, 'consumable', 'На 30 минут рыба клюёт заметно чаще, а пустых забросов меньше', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('incense_treasure', 'Благовоние кладоискателя', 'rare', 5000, 'consumable', 'На 15 минут сокровища ×2, легендарные находки заметно чаще', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('gold_dust', 'Золотая пыль', 'rare', 0, 'consumable', 'На 30 минут каждый заброс приносит +30 золота', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('beer', 'Пиво', 'uncommon', 4000, 'consumable', 'На 20 минут опыт за улов растёт в два раза', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('spirit_feast', 'Пиршество духов', 'epic', 6000, 'consumable', 'На 30 минут даёт +120 золота за заброс и тройной опыт', 1, null, '{}'::jsonb, '{}'::jsonb),
+    ('poseidon_gift', 'Дар Посейдона', 'legendary', 15000, 'consumable', 'На 15 минут легендарная рыба ×3, мифическая ×2', 1, null, '{}'::jsonb, '{}'::jsonb)
 on conflict (id) do update set
     name        = excluded.name,
     rarity      = excluded.rarity,

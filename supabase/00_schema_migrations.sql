@@ -116,7 +116,9 @@ insert into public.migration_order (idx, filename) values
     (97, '97_close_treasures_public.sql'),
     (98, '98_realtime_player_chances.sql'),
     (99, '99_treasure_image_urls.sql'),
-    (100, '100_treasure_bucket.sql')
+    (100, '100_treasure_bucket.sql'),
+    (101, '101_artifact_shop_schedule.sql'),
+    (102, '102_consumable_shop.sql')
 on conflict (idx) do update set filename = excluded.filename;
 
 -- Шаги, которых больше нет: их содержимое перенесено в более поздние файлы

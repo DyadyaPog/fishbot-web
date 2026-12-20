@@ -14,8 +14,17 @@ export function createShopTab(app) {
 
     /* ---------- Магазин ---------- */
 
+    function shopStateFor(channelId) {
+        const entry = state.shopState.get(String(channelId));
+        return entry && typeof entry === 'object' ? entry : { until: 0, nextOpenAt: 0 };
+    }
+
     function artifactShopUntil(channelId) {
-        return Number(state.shopState.get(String(channelId)) || 0);
+        return Number(shopStateFor(channelId).until || 0);
+    }
+
+    function artifactShopNextOpen(channelId) {
+        return Number(shopStateFor(channelId).nextOpenAt || 0);
     }
 
     function isArtifactShopOpen(channelId) {
@@ -26,12 +35,30 @@ export function createShopTab(app) {
         return Math.max(1, Math.ceil((artifactShopUntil(channelId) - Date.now()) / 60000));
     }
 
-    /* Окно магазина приходит из shop_state: его пишет только бот. */
+    /* Время до открытия простыми словами: «2 ч 15 мин», «45 сек». */
+    function formatShopCountdown(ms) {
+        const totalSec = Math.max(1, Math.ceil((Number(ms) || 0) / 1000));
+        if (totalSec < 60) return `${totalSec} сек`;
+        const totalMin = Math.ceil(totalSec / 60);
+        if (totalMin < 60) return `${totalMin} мин`;
+        const totalHours = Math.floor(totalMin / 60);
+        const remMin = totalMin % 60;
+        if (totalHours < 24) return remMin ? `${totalHours} ч ${remMin} мин` : `${totalHours} ч`;
+        const days = Math.floor(totalHours / 24);
+        const remHours = totalHours % 24;
+        return remHours ? `${days} д ${remHours} ч` : `${days} д`;
+    }
+
+    /* Окно магазина и ближайшее открытие считает база и отдаёт в my_shop. */
     function applyShopState(rows) {
         const next = new Map();
         for (const row of rows || []) {
             const until = row.artifact_open_until ? new Date(row.artifact_open_until).getTime() : 0;
-            next.set(String(row.channel_id), Number.isFinite(until) ? until : 0);
+            const nextOpen = row.artifact_next_open_at ? new Date(row.artifact_next_open_at).getTime() : 0;
+            next.set(String(row.channel_id), {
+                until: Number.isFinite(until) ? until : 0,
+                nextOpenAt: Number.isFinite(nextOpen) ? nextOpen : 0
+            });
         }
         state.shopState = next;
 
@@ -104,8 +131,11 @@ export function createShopTab(app) {
                         const until = payload.eventType === 'DELETE' || !row.artifact_open_until
                             ? 0
                             : new Date(row.artifact_open_until).getTime();
-                        state.shopState.set(id, Number.isFinite(until) ? until : 0);
+                        const prev = shopStateFor(id);
+                        state.shopState.set(id, { ...prev, until: Number.isFinite(until) ? until : 0 });
                         handleShopStateChange(id);
+                        // Ближайшее открытие по расписанию пересчитывает база.
+                        loadShopState({ force: true }).catch(() => {});
                     }
                 )
                 .subscribe();
@@ -379,9 +409,12 @@ export function createShopTab(app) {
             : kind.label;
 
         const isArtifact = item.kind === 'artifact';
+        const isConsumable = item.kind === 'consumable';
         const effectsBlock = isArtifact && Array.isArray(item.effects) && item.effects.length
             ? `<div class="inv-effects">${item.effects.map((effect) => `<span class="inv-effect-chip" title="${esc(artifactEffectTooltip(effect, true))}">${esc(formatArtifactEffectRange(effect))}</span>`).join('')}</div>`
-            : (!isArtifact ? equipmentModChips(item) : '');
+            : (isConsumable
+                ? (item.description ? `<div class="inv-info-block">${esc(item.description)}</div>` : '')
+                : equipmentModChips(item));
         const curseBlock = isArtifact && item.curseChance > 0
             ? `<div class="shop-curse">☠️ шанс проклятия: ${Math.round(item.curseChance * 100)}%</div>`
             : '';
@@ -477,16 +510,20 @@ export function createShopTab(app) {
 
         const channel = currentChannel();
         const open = Boolean(channel && isArtifactShopOpen(channel.id));
+        const nextOpenAt = channel ? artifactShopNextOpen(channel.id) : 0;
+        const openWaitMs = nextOpenAt - Date.now();
         panel.classList.toggle('shop-open', open);
 
         if (status) {
             status.textContent = open
                 ? `закрывается через ${shopMinutesLeft(channel.id)} мин`
-                : 'закрыт';
+                : (openWaitMs > 0 ? `откроется через ${formatShopCountdown(openWaitMs)}` : 'закрыт');
         }
 
         if (!open) {
-            grid.innerHTML = '<div class="empty-state">Магазин закрыт: бот открывает его ненадолго. Когда он откроется, пункт «Магазин» подсветится, а здесь появятся артефакты.</div>';
+            grid.innerHTML = openWaitMs > 0
+                ? `<div class="empty-state">Магазин закрыт. Откроется через ${esc(formatShopCountdown(openWaitMs))}. Когда он откроется, пункт «Магазин» подсветится, а здесь появятся артефакты.</div>`
+                : '<div class="empty-state">Магазин закрыт: расписание открытия не задано. Когда он откроется, пункт «Магазин» подсветится, а здесь появятся артефакты.</div>';
             return;
         }
 
@@ -600,6 +637,7 @@ export function createShopTab(app) {
        Опрос базы убран: окно приходит по Realtime, при возврате на вкладку —
        через visibilitychange. */
     let shopTicker = null;
+    let shopNextOpenFetchAt = 0;
 
     function startShopTicker() {
         if (shopTicker) return;
@@ -610,6 +648,7 @@ export function createShopTab(app) {
 
             const open = isArtifactShopOpen(channel.id);
             const minutes = open ? shopMinutesLeft(channel.id) : 0;
+            const nextOpenAt = artifactShopNextOpen(channel.id);
 
             if (open !== state.shopWasOpen) {
                 handleShopStateChange(channel.id);
@@ -617,6 +656,18 @@ export function createShopTab(app) {
                 state.shopMinutes = minutes;
                 renderShopAlert();
                 renderArtifactShop();
+            } else if (!open && nextOpenAt) {
+                if (nextOpenAt <= Date.now()) {
+                    // Время открытия наступило — перечитываем статус из базы.
+                    if (Date.now() - shopNextOpenFetchAt > 5000) {
+                        shopNextOpenFetchAt = Date.now();
+                        loadShopState({ force: true })
+                            .then(() => handleShopStateChange(channel.id))
+                            .catch(() => {});
+                    }
+                } else {
+                    renderArtifactShop();
+                }
             }
 
         }, 1000);
@@ -629,5 +680,5 @@ export function createShopTab(app) {
         }
     }
 
-    return { artifactShopUntil, isArtifactShopOpen, shopMinutesLeft, applyShopState, loadShopState, subscribeShopState, unsubscribeShopState, isAnnouncementActive, loadAnnouncements, subscribeAnnouncements, unsubscribeAnnouncements, startAnnouncementTimer, stopAnnouncementTimer, renderAnnouncements, handleShopStateChange, renderShopNav, renderShopAlert, shopItemsFor, shopKindDetails, ownedArtifactTypes, shopOwnedEquipment, shopBlockReason, renderShopCard, renderShopPages, renderShopBalance, renderShop, renderArtifactShop, applyShopItems, shopRequestInFlight, ensureShopItems, openShopTab, buyShopItem, stopShopTicker, startShopTicker };
+    return { artifactShopUntil, artifactShopNextOpen, isArtifactShopOpen, shopMinutesLeft, formatShopCountdown, applyShopState, loadShopState, subscribeShopState, unsubscribeShopState, isAnnouncementActive, loadAnnouncements, subscribeAnnouncements, unsubscribeAnnouncements, startAnnouncementTimer, stopAnnouncementTimer, renderAnnouncements, handleShopStateChange, renderShopNav, renderShopAlert, shopItemsFor, shopKindDetails, ownedArtifactTypes, shopOwnedEquipment, shopBlockReason, renderShopCard, renderShopPages, renderShopBalance, renderShop, renderArtifactShop, applyShopItems, shopRequestInFlight, ensureShopItems, openShopTab, buyShopItem, stopShopTicker, startShopTicker };
 }

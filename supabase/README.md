@@ -47,8 +47,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 кабинета одним ответом (данные предмета, цена продажи, замок, параметры
 экземпляра) без `items_public` и без второго запроса за ценами.
 `rpc/channel.sql` — `my_channel`: всё состояние канала для вкладок профиля,
-коллекции, аквариума и инвентаря одним ответом. `rpc/shop.sql` — `shop_items`
-и `my_shop`: витрина (весь каталог при `p_rarity = null`) и окно магазина артефактов.
+коллекции, аквариума и инвентаря одним ответом. `rpc/shop.sql` — `shop_items`,
+`my_shop` (витрина, платные расходники и окно магазина артефактов), `artifact_shop_status` (статус и ближайшее открытие по расписанию), `set_artifact_shop_window` (ручное окно), `buy_artifact` и `admin_save_artifact_shop_schedule`.
 `rpc/collection.sql` — `my_collection` (пойманные виды рыбы и сокровищ, диапазон цены,
 счётчики по редкостям). `rpc/aquarium_progression.sql` — прогресс, кормление,
 улучшения, покупка мест, обмен жемчуга и перенос рыбы между инвентарём и аквариумом.
@@ -116,7 +116,7 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 77 | `77_aquarium_limit.sql` | предел рыб на игрока: колонка `players.aquarium_extra_slots` (купленные слоты, покупка — позже) и базовые 10 в функции `aquarium_limit`; `aquarium_add` больше не принимает лимит аргументом, `aquarium_add_item` берёт его из базы; кабинет тогда получал число через `aquarium_capacity`, а сейчас — из `my_channel` (`aquarium_state.limit`) |
 | 78 | `78_unique_occupancy.sql` | занятость уникальных рыб канала — в том же ответе `fish_prepare` (`unique_occupied`): проверяются `inventory` и `aquarium` по списку id из конфига бота, второго запроса `hasInventoryItem` на заброс больше нет |
 | 80 | `80_aquarium_progression.sql` | жизнь аквариума без престижа: таблица `aquarium_state` (планктон, жемчуг, сытость, улучшения, время расчёта), RLS на чтение своих данных; прогресс рыбы — в `aquarium.meta.aq`; RPC `aquarium_settle`/`aquarium_feed`/`aquarium_upgrade` для бота и `aquarium_cabinet_status`/`aquarium_cabinet_feed`/`aquarium_cabinet_upgrade` для кабинета |
-| 81 | `81_aquarium_endgame.sql` | эндгейм-стоки жемчуга: счётчики `exchange_gold`/`exchange_day` в `aquarium_state` для обмена на золото с суточным лимитом; доп. места в аквариуме покупаются за жемчуг через `players.aquarium_extra_slots` (потолок 100 рыб); RPC `aquarium_aq_buy_slot`/`aquarium_aq_exchange` и обёртки `aquarium_cabinet_buy_slot`/`aquarium_cabinet_exchange` |
+| 81 | `81_aquarium_endgame.sql` | эндгейм-стоки жемчуга: счётчики `exchange_gold`/`exchange_day` в `aquarium_state` для обмена на золото с суточным лимитом; доп. места в аквариуме покупаются за жемчуг через `players.aquarium_extra_slots` (базовые 10 мест, докупается до 20, потолок 30 рыб); RPC `aquarium_aq_buy_slot`/`aquarium_aq_exchange` и обёртки `aquarium_cabinet_buy_slot`/`aquarium_cabinet_exchange` |
 | 82 | `82_custom_twitch_provider.sql` | вход через свой Twitch-провайдер `custom:twitch` без почты: `bot_caller_twitch` и `claim_profile` принимают и `twitch`, и `custom:twitch` (старые аккаунты работают) |
 | 83 | `83_twitch_relink.sql` | перенос привязки `accounts.auth_id` на новый вход, если у старого входа тот же Twitch ID от другого провайдера — убирает ошибку «Twitch ID уже привязан к другому аккаунту» после смены провайдера |
 | 84 | `84_aquarium_trophy_type.sql` | тип рыбы «трофей»: уникальная тайная рыба даёт свои 30 💎/ч без тип/стадии, общие бонусы аквариума действуют; вес всегда одинаковый |
@@ -136,6 +136,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 98 | `98_realtime_player_chances.sql` | шансы улова после `request_chances_refresh` приходят в кабинет по Realtime: `player_chances` добавлена в публикацию `supabase_realtime` вместо опроса каждые 2 секунды |
 | 99 | `99_treasure_image_urls.sql` | `items.image_path` для сокровищ — полный URL картинки по id, как у рыб |
 | 100 | `100_treasure_bucket.sql` | отдельный бакет сокровищ: `items.image_path` смотрит в `treasure-images` вместо `fish-images-full` |
+| 101 | `101_artifact_shop_schedule.sql` | расписание магазина артефактов в базе: таблица `artifact_shop_schedule` (время суток или каждые N часов с задержкой), `shop_state.schedule_ignored_before` для ручного закрытия; статус считает `artifact_shop_status` из `rpc/shop.sql` |
+| 102 | `102_consumable_shop.sql` | расходники с ценой в обычном магазине: `buy_item` и `buy_item_impl` разрешают покупку `consumable` (без автоэкипировки), стаки складываются |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -222,6 +224,8 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 98_realtime_player_chances.sql
 99_treasure_image_urls.sql
 100_treasure_bucket.sql
+101_artifact_shop_schedule.sql
+102_consumable_shop.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен
@@ -257,14 +261,14 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 `68_sell_all_loot_counters`, `69_sell_all_loot_instance_unique`,
 `70_query_bundles`, `71_sell_items_batch`, `72_command_bundles` и `73_aquarium`;
 дальше идут `75_announcements`, `76_aquarium_lock`, `77_aquarium_limit`,
-`78_unique_occupancy`, `80…100`. Следующий новый шаг берёт `idx` 101.
+`78_unique_occupancy`, `80…102`. Следующий новый шаг берёт `idx` 103.
 
 ## Три ситуации
 
-**Новая (пустая) база.** `00` → `01…77` по порядку. `00b` не нужен.
+**Новая (пустая) база.** `00` → `01…102` по порядку (чеклист выше), затем тела функций из `rpc/*.sql`. `00b` не нужен.
 
 **Решили начать с нуля.** Сначала `00_reset_db.sql` — он удаляет схему `public`
-со всем содержимым и возвращает ей права Supabase, потом `00` → `01…77`.
+со всем содержимым и возвращает ей права Supabase, потом `00` → `01…102` и тела функций из `rpc/*.sql`.
 Так база гарантированно соответствует файлам, без сверки того, что уже применено.
 Данные пропадут; аккаунты Supabase Auth (схема `auth`) остаются, но связка
 `accounts` (Twitch ID ↔ auth) создастся заново и её нужно будет заполнить входом в кабинет.
@@ -279,7 +283,7 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 иначе пропущенный шаг остался бы невыполненным, но закрытым от запуска.
 
 Если разбираться, какие шаги уже сделаны, не хочется — берите `00_reset_db.sql`
-и проходите `00` → `01…67` целиком.
+и проходите `00` → `01…102` целиком, затем тела функций из `rpc/*.sql`.
 
 ## Проверка после запуска
 

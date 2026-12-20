@@ -345,6 +345,7 @@ const SHOP_KIND_DETAILS = {
     line: { label: 'Леска', icon: '🧵' },
     hook: { label: 'Крючок', icon: '🪝' },
     bait: { label: 'Наживка', icon: '🪱' },
+    consumable: { label: 'Расходник', icon: '🧪' },
     artifact: { label: 'Артефакт', icon: '🔮' }
 };
 
@@ -357,12 +358,17 @@ const DEMO_SHOP = [
     { id: 'art_sock', name: 'Носок с дыркой', rarity: 'common', price: 3000, levelRequired: 1, kind: 'artifact', artifactType: 'catch', effects: [{ type: 'type_modifier', target: 'fish', min: 0.99, max: 1.06 }, { type: 'type_modifier', target: 'trash', min: 0.96, max: 1.03 }, { type: 'type_modifier', target: 'treasure', min: 0.99, max: 1.04 }, { type: 'gold_bonus', min: -1, max: 3 }], curseChance: 0.30 },
     { id: 'rod_uncommon', name: 'Карбоновая удочка', rarity: 'uncommon', type_modifiers: {"fish":1.13,"treasure":1.22,"trash":0.9,"empty":0.91}, rarity_modifiers: {"common":0.98,"uncommon":1.03,"rare":1.06,"epic":1.1,"legendary":1.13,"mythic":1.16}, price: 3600, levelRequired: 8, kind: 'rod', artifactType: null },
     { id: 'bait_dough', name: 'Тесто', rarity: 'uncommon', type_modifiers: {"fish":1.35,"trash":0.65,"treasure":1.55,"empty":0.5}, rarity_modifiers: {"common":0.92,"uncommon":1.08,"rare":1.08,"epic":1.05,"legendary":1.02,"mythic":1}, price: 160, levelRequired: 8, kind: 'bait', artifactType: null },
+    { id: 'tonic_bite', name: 'Настойка клёва', rarity: 'uncommon', description: 'На 30 минут рыба клюёт заметно чаще, а пустых забросов меньше', price: 2000, levelRequired: 1, kind: 'consumable' },
+    { id: 'beer', name: 'Пиво', rarity: 'uncommon', description: 'На 20 минут опыт за улов растёт в два раза', price: 4000, levelRequired: 1, kind: 'consumable' },
     { id: 'art_spoon', name: 'Позолоченная ложка деда', rarity: 'uncommon', price: 12000, levelRequired: 8, kind: 'artifact', artifactType: 'gold', effects: [{ type: 'gold_bonus', min: -1, max: 4 }, { type: 'type_modifier', target: 'fish', min: 0.97, max: 1.01 }], curseChance: 0.24 },
     { id: 'rod_rare', name: 'Удочка мастера', rarity: 'rare', type_modifiers: {"fish":1.21,"treasure":1.36,"trash":0.83,"empty":0.85}, rarity_modifiers: {"common":0.96,"uncommon":1.05,"rare":1.1,"epic":1.17,"legendary":1.22,"mythic":1.27}, price: 8500, levelRequired: 20, kind: 'rod', artifactType: null },
     { id: 'bait_spoon', name: 'Блесна', rarity: 'rare', type_modifiers: {"fish":1.15,"trash":0.8,"treasure":1.05,"empty":0.8}, rarity_modifiers: {"common":0.65,"uncommon":0.9,"rare":1.35,"epic":1.4,"legendary":1.3,"mythic":1.15}, price: 450, levelRequired: 22, kind: 'bait', artifactType: null },
+    { id: 'incense_treasure', name: 'Благовоние кладоискателя', rarity: 'rare', description: 'На 15 минут сокровища ×2, легендарные находки заметно чаще', price: 5000, levelRequired: 1, kind: 'consumable' },
     { id: 'art_glass_float', name: 'Стеклянный поплавок', rarity: 'rare', price: 35000, levelRequired: 20, kind: 'artifact', artifactType: 'comfort', effects: [{ type: 'bait_save_chance', min: 0, max: 0.08 }, { type: 'cooldown_modifier', min: 0.96, max: 1.02 }], curseChance: 0.20 },
     { id: 'rod_epic', name: 'Удочка глубин', rarity: 'epic', type_modifiers: {"fish":1.29,"treasure":1.5,"trash":0.75,"empty":0.78}, rarity_modifiers: {"common":0.94,"uncommon":1.06,"rare":1.15,"epic":1.24,"legendary":1.31,"mythic":1.38}, price: 15500, levelRequired: 30, kind: 'rod', artifactType: null },
+    { id: 'spirit_feast', name: 'Пиршество духов', rarity: 'epic', description: 'На 30 минут даёт +120 золота за заброс и тройной опыт', price: 6000, levelRequired: 1, kind: 'consumable' },
     { id: 'rod_legendary', name: 'Посох Океана', rarity: 'legendary', type_modifiers: {"fish":1.37,"treasure":1.65,"trash":0.65,"empty":0.69}, rarity_modifiers: {"common":0.92,"uncommon":1.08,"rare":1.2,"epic":1.32,"legendary":1.4,"mythic":1.48}, price: 25800, levelRequired: 40, kind: 'rod', artifactType: null },
+    { id: 'poseidon_gift', name: 'Дар Посейдона', rarity: 'legendary', description: 'На 15 минут легендарная рыба ×3, мифическая ×2', price: 15000, levelRequired: 1, kind: 'consumable' },
     { id: 'art_tide_crown', name: 'Корона Прилива', rarity: 'legendary', price: 180000, levelRequired: 40, kind: 'artifact', artifactType: 'treasure', effects: [{ type: 'type_modifier', target: 'treasure', min: 0.97, max: 1.1 }, { type: 'xp_multiplier', min: 0.98, max: 1.04 }, { type: 'type_modifier', target: 'empty', min: 0.99, max: 1.05 }], curseChance: 0.16 },
     { id: 'rod_mythic', name: 'Жезл Посейдона', rarity: 'mythic', type_modifiers: {"fish":1.45,"treasure":1.8,"trash":0.55,"empty":0.6}, rarity_modifiers: {"common":0.9,"uncommon":1.1,"rare":1.25,"epic":1.4,"legendary":1.5,"mythic":1.6}, price: 40000, levelRequired: 50, kind: 'rod', artifactType: null },
     { id: 'art_poseidon_seal', name: 'Печать Посейдона', rarity: 'mythic', price: 400000, levelRequired: 50, kind: 'artifact', artifactType: 'catch', effects: [{ type: 'type_modifier', target: 'fish', min: 0.96, max: 1.08 }, { type: 'type_modifier', target: 'treasure', min: 0.96, max: 1.08 }, { type: 'rarity_modifier', target: 'mythic', min: 0.97, max: 1.1 }, { type: 'cooldown_modifier', min: 0.99, max: 1.06 }], curseChance: 0.08 }
@@ -1153,8 +1159,13 @@ function startDemo() {
        и уведомление про другой канал, и переход к артефактам. */
     state.shopState = new Map();
     state.shopAnnounced = new Map();
-    if (state.channels[0]) state.shopState.set(state.channels[0].id, 0);
-    if (state.channels[1]) state.shopState.set(state.channels[1].id, Date.now() + 8 * 60 * 1000);
+    if (state.channels[0]) {
+        state.shopState.set(state.channels[0].id, {
+            until: 0,
+            nextOpenAt: Date.now() + 2 * 60 * 60 * 1000 + 15 * 60 * 1000
+        });
+    }
+    if (state.channels[1]) state.shopState.set(state.channels[1].id, { until: Date.now() + 8 * 60 * 1000, nextOpenAt: 0 });
     state.shopWasOpen = isArtifactShopOpen(state.channelId);
 
     /* Демо: пример объявления, чтобы было видно, как оно выглядит. */
