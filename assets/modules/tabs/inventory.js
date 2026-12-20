@@ -30,7 +30,7 @@ export function createInventoryTab(app) {
             <div class="panel-header">
                 <div class="panel-title-group">
                     <div class="panel-title"><span class="panel-icon">⏳</span> Активные баффы</div>
-                    <span class="chances-caption">включаются в чате: !использовать</span>
+                    <span class="chances-caption">кнопка «Использовать» в инвентаре или !использовать</span>
                 </div>
             </div>
         `;
@@ -462,10 +462,12 @@ export function createInventoryTab(app) {
         const cleanseButton = item.item_type === 'ARTIFACT' && item.cursed
             ? `<button class="btn-admin primary" data-action="cleanse" data-id="${esc(id)}" title="Снять проклятие: свиток очищения или гадалка за монеты">Очистить</button>`
             : '';
-        /* Расходники активируются только в чате: там бот списывает предмет
-           и пишет бафф в базу, поэтому кнопка здесь информационная. */
+        /* Расходники с баффами можно использовать прямо в кабинете;
+           свиток очищения и другие особые предметы остаются для чата. */
         const consumeButton = item.item_type === 'CONSUMABLE'
-            ? `<button class="btn-admin" disabled title="Активируется в чате: !использовать ${esc(item.name)}">Использовать</button>`
+            ? (item.usable
+                ? `<button class="btn-admin primary" data-action="use-consumable" data-id="${esc(id)}" title="Активировать бафф: ${esc(item.name)}">Использовать</button>`
+                : `<button class="btn-admin" disabled title="Этот расходник активируется в чате: !использовать ${esc(item.name)}">Использовать</button>`)
             : '';
         const secondary = item.item_type === 'CONSUMABLE'
             ? consumeButton + sellButton
@@ -745,6 +747,49 @@ export function createInventoryTab(app) {
         }
     }
 
+    async function useConsumable(rawId) {
+        const channel = currentChannel();
+        if (!channel) return;
+
+        const item = channel.inventory.find((entry) => String(entry.id) === String(rawId));
+        if (!item || item.item_type !== 'CONSUMABLE' || !item.usable) return;
+
+        if (state.demo) {
+            toast('Демо-режим: использование расходников недоступно');
+            return;
+        }
+        if (!client) return;
+
+        const { data, error } = await client.rpc('use_consumable', {
+            p_inventory_id: Number(item.id)
+        });
+
+        if (error) {
+            console.error(error);
+            toast(`Не удалось использовать: ${shortError(error)}`);
+            return;
+        }
+        if (!data || data.ok !== true) {
+            toast((data && data.error) || 'Не удалось использовать расходник');
+            return;
+        }
+
+        try {
+            await app.loadChannel(channel.id);
+        } catch (reloadError) {
+            console.error(reloadError);
+        }
+
+        renderProfile();
+        renderInventory();
+        renderLoadout();
+
+        const name = Array.isArray(data.buffs) && data.buffs.length
+            ? data.buffs.map((buff) => buff.buff_name).join(', ')
+            : item.name;
+        toast(`Использовано: ${name}`);
+    }
+
     /* Продажа: владельца строки и цену проверяет и считает только база (RPC sell_item). */
     async function sellItem(rawId) {
         const channel = currentChannel();
@@ -883,5 +928,5 @@ export function createInventoryTab(app) {
 
     /* Демо-аквариум: те же рыбы, что в коллекции, плюс повторы — видно стаю. */
 
-    return { buffRemaining, renderBuffs, renderLoadout, chancePercent, chanceRow, renderChances, requestChancesRefresh, subscribeChances, unsubscribeChances, filteredInventory, formatArtifactEffect, formatArtifactEffects, formatArtifactEffectRange, artifactEffectTooltip, equipmentModChips, renderItemCard, renderInventory, sellableLoot, updateSellAllButton, renderArtifacts, setFilter, changeEquipment, toggleSellLock, reloadInventory, cleanseCursedArtifact, sellItem, sellAllLoot };
+    return { buffRemaining, renderBuffs, renderLoadout, chancePercent, chanceRow, renderChances, requestChancesRefresh, subscribeChances, unsubscribeChances, filteredInventory, formatArtifactEffect, formatArtifactEffects, formatArtifactEffectRange, artifactEffectTooltip, equipmentModChips, renderItemCard, renderInventory, sellableLoot, updateSellAllButton, renderArtifacts, setFilter, changeEquipment, toggleSellLock, reloadInventory, cleanseCursedArtifact, useConsumable, sellItem, sellAllLoot };
 }

@@ -138,6 +138,7 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 100 | `100_treasure_bucket.sql` | отдельный бакет сокровищ: `items.image_path` смотрит в `treasure-images` вместо `fish-images-full` |
 | 101 | `101_artifact_shop_schedule.sql` | расписание магазина артефактов в базе: таблица `artifact_shop_schedule` (время суток или каждые N часов с задержкой), `shop_state.schedule_ignored_before` для ручного закрытия; статус считает `artifact_shop_status` из `rpc/shop.sql` |
 | 102 | `102_consumable_shop.sql` | расходники с ценой в обычном магазине: `buy_item` и `buy_item_impl` разрешают покупку `consumable` (без автоэкипировки), стаки складываются |
+| 103 | `103_consumable_buffs_web.sql` | использование расходников на сайте: таблица `consumable_buffs` с описанием баффов, RPC `use_consumable(p_inventory_id)` для `authenticated` (проверка владельца, списание предмета, продление/создание `player_buffs`); `my_inventory.usable` |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -226,6 +227,7 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 100_treasure_bucket.sql
 101_artifact_shop_schedule.sql
 102_consumable_shop.sql
+103_consumable_buffs_web.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен

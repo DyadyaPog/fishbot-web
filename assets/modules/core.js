@@ -499,6 +499,7 @@ function mapInventoryRow(row) {
         createdAt: row.created_at || null,
         type_modifiers: row.type_modifiers || null,
         rarity_modifiers: row.rarity_modifiers || null,
+        usable: Boolean(row.usable),
         meta: inventoryMetaText(row, itemType)
     };
 }
@@ -1468,6 +1469,12 @@ function bind() {
     });
 
     document.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-action="use-consumable"]');
+        if (!button || button.disabled) return;
+        useConsumable(button.dataset.id);
+    });
+
+    document.addEventListener('click', (event) => {
         const button = event.target.closest('[data-action="refresh-chances"]');
         if (!button || button.disabled) return;
         requestChancesRefresh(button.dataset.channel);
@@ -1580,6 +1587,7 @@ function renderArtifacts(...args) { return app.renderArtifacts(...args); }
 function setFilter(...args) { return app.setFilter(...args); }
 function changeEquipment(...args) { return app.changeEquipment(...args); }
 function cleanseCursedArtifact(...args) { return app.cleanseCursedArtifact(...args); }
+function useConsumable(...args) { return app.useConsumable(...args); }
 function sellItem(...args) { return app.sellItem(...args); }
 function toggleSellLock(...args) { return app.toggleSellLock(...args); }
 function sellAllLoot(...args) { return app.sellAllLoot(...args); }

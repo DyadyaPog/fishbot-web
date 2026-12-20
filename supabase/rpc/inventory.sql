@@ -79,7 +79,8 @@ begin
                        'fish_type',          coalesce(nullif(i.meta->>'fish_type', ''), nullif(i.meta->>'fishType', ''), it.fish_type),
                        'meals',              coalesce((i.meta->'aq'->>'meals')::integer, 0),
                        'type_modifiers',     it.type_modifiers,
-                       'rarity_modifiers',   it.rarity_modifiers
+                       'rarity_modifiers',   it.rarity_modifiers,
+                       'usable',             coalesce((select jsonb_array_length(cb.buffs) > 0 from consumable_buffs cb where cb.item_id = i.item_id and jsonb_typeof(cb.buffs) = 'array'), false)
                    )
                    order by i.item_type, i.id
                )
