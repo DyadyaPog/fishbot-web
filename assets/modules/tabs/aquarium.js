@@ -9,7 +9,7 @@
 const MODULE_VERSION = new URL(import.meta.url).search;
 const {
     TYPE_RULES, TYPE_KEYS, FISH_TYPE_LABELS, FEED_PRICE_FACTOR, PREDATOR_SATIETY_FACTOR,
-    fishTypeOf, fishPearlUnits, typeEffectLabel, typeMods
+    fishTypeOf, isTrophyFish, fishPearlUnits, typeEffectLabel, typeMods
 } = await import(`../aquarium-types.js${MODULE_VERSION}`);
 
 export function createAquariumTab(app) {
@@ -69,8 +69,7 @@ export function createAquariumTab(app) {
 
     /* Труженик в аквариуме удешевляет любое кормление на 10% — как в SQL. */
     function hasMidwater(fish) {
-        return (fish || []).some((row) =>
-            String(row && (row.fishType || row.fish_type) || '').toLowerCase() === 'midwater');
+        return (fish || []).some((row) => fishTypeOf(row) === 'midwater');
     }
 
     /* Планктон в час от одной рыбы: 5 плюс 1 за ступень редкости —
@@ -126,7 +125,7 @@ export function createAquariumTab(app) {
     function typeStats(fish) {
         const counts = typeCounts(fish);
         const adults = (fish || []).filter((row) => stageOf(row.aq && row.aq.meals, weightStageOf(row)) >= 2);
-        /* Трофей даёт свои 30 💎/ч, остальным — редкость, тип и стадия трофея. */
+        /* Трофей даёт базу своего типа, остальным — редкость, тип и стадия трофея. */
         const pearlUnits = (fish || []).reduce((sum, row) => {
             const stage = stageOf(row.aq && row.aq.meals, weightStageOf(row));
             return sum + fishPearlUnits(row, stage);
@@ -263,7 +262,7 @@ export function createAquariumTab(app) {
             quantity: Number(row.quantity) || 1,
             unique: Boolean(row.unique),
             fishType: fishTypeOf(row),
-            isTrophy: fishTypeOf(row) === 'trophy_midwater',
+            isTrophy: isTrophyFish(row),
             meals,
             weightStage,
             stage,
@@ -544,8 +543,9 @@ export function createAquariumTab(app) {
         if (source === 'aquarium') {
             /* Жемчуг этой рыбы в час: база, свет, хранители и сытость. */
             const pearls = fishPearlUnits(fish, fish.stage) * pearlMult;
+            const trophyRule = TYPE_RULES[fish.fishType] || TYPE_RULES.trophy_midwater;
             const title = fish.isTrophy
-                ? 'Трофей даёт 30 💎/ч; свет, хранители и сытость действуют как для всех'
+                ? `Трофей даёт ${trophyRule.pearlBase} 💎/ч; свет, хранители и сытость действуют как для всех`
                 : (fish.stage >= 2
                     ? 'Жемчуг в час от этой рыбы: редкость, тип, трофей, свет, хранители и поправка на сытость'
                     : 'Жемчуг дают только взрослые рыбы');
@@ -670,7 +670,7 @@ export function createAquariumTab(app) {
         const actualPearls = stats.pearlUnits * (1 + 0.20 * lightLevel)
             * stats.ambushMult;
         /* Процент считается от базы жемчуга, а не от числа рыб: трофей
-           добавляет 30 💎/ч и не должен раздувать бонус света и хранителей. */
+           добавляет базу своего типа и не должен раздувать бонус света и хранителей. */
         const pearlsPct = stats.pearlUnits > 0
             ? Math.round((actualPearls / stats.pearlUnits - 1) * 100)
             : 0;
@@ -684,11 +684,16 @@ export function createAquariumTab(app) {
         if (counts.jelly) planktonParts.push(`экзоты +${counts.jelly * TYPE_RULES.jelly.planktonPct}% к планктону`);
         const pearlParts = [];
         if (lightLevel) pearlParts.push(`свет +${lightLevel * 20}% к жемчугу`);
+        const shownPearlBases = new Set();
         TYPE_KEYS.forEach((key) => {
             const rule = TYPE_RULES[key];
             if (!counts[key]) return;
-            if (rule.pearlBase != null) pearlParts.push(`${rule.role} ${rule.pearlBase} 💎/ч`);
-            else if (rule.pearl !== 1) pearlParts.push(`${rule.role} ×${rule.pearl} к жемчугу`);
+            if (rule.pearlBase != null) {
+                const label = `${rule.role} ${rule.pearlBase} 💎/ч`;
+                if (shownPearlBases.has(label)) return;
+                shownPearlBases.add(label);
+                pearlParts.push(label);
+            } else if (rule.pearl !== 1) pearlParts.push(`${rule.role} ×${rule.pearl} к жемчугу`);
         });
         if (counts.ambush) pearlParts.push(`хранители +${Math.min(TYPE_RULES.ambush.speciesCapPct, stats.species * TYPE_RULES.ambush.speciesPct)}% за виды`);
         const satietyParts = [];
@@ -1052,7 +1057,7 @@ export function createAquariumTab(app) {
         const fish = (channel.aquarium || []).find((row) => String(row.id) === String(aquariumId));
         if (!fish) return { ok: false, code: 'not_found' };
         /* Трофей не растёт: кормление только тратило бы планктон. */
-        if (fishTypeOf(fish) === 'trophy_midwater') return { ok: false, code: 'not_feedable' };
+        if (isTrophyFish(fish)) return { ok: false, code: 'not_feedable' };
         const cost = feedCostFor(fish.rarity, hasMidwater(channel.aquarium));
         if ((Number(aq.plankton) || 0) < cost) {
             return { ok: false, code: 'no_food', plankton: Number(aq.plankton) || 0, cost, rarity: fish.rarity };
@@ -1412,7 +1417,7 @@ export function createAquariumTab(app) {
             current.push({
                 id: `demo-aquarium-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                 itemId: item.item_id,
-                fishType: null,
+                fishType: fishTypeOf(item) || DEMO_FISH_TYPES[item.item_id] || null,
                 name: item.name,
                 rarity: item.rarity || 'common',
                 weight,

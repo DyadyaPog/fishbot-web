@@ -9,7 +9,7 @@
 --   * кормление стоит 100 планктона плюс надбавка за редкость (на 10%
 --     дешевле, если в аквариуме есть труженик), добавляет рыбе одно
 --     «кормление» и +25 сытости; размер зависит от веса внутри вида
---     и от 5/10/40 кормлений; трофей даёт +50% жемчуга;
+--     и от 5/10/40 кормлений; трофей даёт базу жемчуга своего типа;
 --   * жемчуг и золото покупают постоянные улучшения: кормушка, фильтр, свет, насос.
 --
 -- Сытость падает со временем: при высокой сытости производство идёт быстрее,
@@ -114,7 +114,27 @@ comment on function public.aquarium_aq_pearl_rarity(text) is
     'Жемчуг в час со взрослой рыбы по редкости: common 1, uncommon 1.5, rare 2, epic 3, legendary 5, mythic 8, hidden 12.';
 
 -- ---------------------------------------------------------------------------
+-- Признак трофея: тайная (rarity = 'hidden') или уникальная (meta.unique).
+-- Отделён от типа рыбы: тип задаёт поведение и бонус, признак — запрет
+-- кормления и выбор трофейной базы.
+-- ---------------------------------------------------------------------------
+create or replace function public.aquarium_aq_is_trophy(p_meta jsonb)
+returns boolean
+language sql
+immutable
+as $$
+    select lower(coalesce(p_meta ->> 'rarity', '')) = 'hidden'
+        or coalesce(p_meta ->> 'unique', 'false') = 'true';
+$$;
+
+comment on function public.aquarium_aq_is_trophy(jsonb) is
+    'Трофей ли рыба: rarity = hidden или meta.unique = true.';
+
+-- ---------------------------------------------------------------------------
 -- Тип рыбы из meta (fish_type или fishType). Пустая строка — тип не задан.
+-- У трофея сохраняется любой трофейный тип (с префиксом trophy): он же
+-- задаёт профиль сцены и базу жемчуга. Если трофейный тип пустой или не
+-- начинается с trophy, берётся общий trophy_midwater.
 -- ---------------------------------------------------------------------------
 create or replace function public.aquarium_aq_fish_type(p_meta jsonb)
 returns text
@@ -122,15 +142,24 @@ language sql
 immutable
 as $$
     select case
-        /* Трофей — тайная или уникальная рыба: тип важнее старого fish_type. */
-        when lower(coalesce(p_meta ->> 'rarity', '')) = 'hidden'
-          or coalesce(p_meta ->> 'unique', 'false') = 'true' then 'trophy_midwater'
+        when public.aquarium_aq_is_trophy(p_meta) then
+            case
+                when lower(btrim(coalesce(p_meta ->> 'fish_type', p_meta ->> 'fishType', ''))) like 'trophy%'
+                    then lower(btrim(coalesce(p_meta ->> 'fish_type', p_meta ->> 'fishType', '')))
+                else 'trophy_midwater'
+            end
         else lower(btrim(coalesce(p_meta ->> 'fish_type', p_meta ->> 'fishType', '')))
     end;
 $$;
 
 comment on function public.aquarium_aq_fish_type(jsonb) is
-    'Тип рыбы из aquarium.meta: trophy_midwater для тайной или уникальной рыбы, иначе fish_type или fishType в нижнем регистре.';
+    'Тип рыбы из aquarium.meta: у трофея сохраняется любой тип с префиксом trophy (иначе trophy_midwater), у остальных — fish_type или fishType в нижнем регистре.';
+
+-- ---------------------------------------------------------------------------
+-- База жемчуга трофея по типу (aquarium_aq_trophy_pearl_base) живёт в
+-- сгенерированном rpc/aquarium_00_trophy_types.sql: источник правды —
+-- fishBot/src/config/aquarium-trophy-types.js, сборка — npm run contract:export.
+-- ---------------------------------------------------------------------------
 
 -- ---------------------------------------------------------------------------
 -- Вклад типа в жемчуг: surface ×0.8, bottom ×1.2, predator ×0.9, ambush ×1.3,
@@ -297,6 +326,34 @@ comment on function public.aquarium_aq_fish_stage(jsonb) is
     'Стадия рыбы из aquarium.meta: кормления плюс фора за вес.';
 
 -- ---------------------------------------------------------------------------
+-- Вклад одной рыбы в жемчуг: база до общих бонусов (свет, хранители, сытость).
+-- Одно место, где задан бонус трофея и формула для остальных рыб.
+-- ---------------------------------------------------------------------------
+create or replace function public.aquarium_aq_fish_pearl_units(
+    p_meta   jsonb,
+    p_rarity text
+)
+returns numeric
+language sql
+immutable
+as $$
+    select case
+        /* Трофей даёт базу своего типа и не получает тип/стадию;     */
+        /* общие бонусы (свет, хранители, сытость) применяются снаружи. */
+        when public.aquarium_aq_is_trophy(p_meta)
+        then public.aquarium_aq_trophy_pearl_base(public.aquarium_aq_fish_type(p_meta))
+        when public.aquarium_aq_fish_stage(p_meta) >= 2
+        then public.aquarium_aq_pearl_rarity(p_rarity)
+             * public.aquarium_aq_pearl_coef(public.aquarium_aq_fish_type(p_meta))
+             * case when public.aquarium_aq_fish_stage(p_meta) >= 3 then 1.5 else 1 end
+        else 0
+    end;
+$$;
+
+comment on function public.aquarium_aq_fish_pearl_units(jsonb, text) is
+    'Жемчуг в час от одной рыбы до общих бонусов: трофей — база его типа, взрослая — редкость × тип × стадия, малёк — 0.';
+
+-- ---------------------------------------------------------------------------
 -- Сколько кормлений осталось до следующей стадии с учётом веса.
 -- ---------------------------------------------------------------------------
 create or replace function public.aquarium_aq_total_next(
@@ -413,6 +470,7 @@ declare
     v_pearl_units numeric := 0;
     v_slots       integer := 0;
     v_exchange    integer := 0;
+    v_trophy_counts jsonb := '{}'::jsonb;
     v_surface     integer := 0;
     v_midwater    integer := 0;
     v_bottom      integer := 0;
@@ -421,7 +479,6 @@ declare
     v_eel         integer := 0;
     v_drift       integer := 0;
     v_jelly       integer := 0;
-    v_trophy      integer := 0;
     v_species     integer := 0;
     v_flat_plankton integer := 0;
     v_eel_mult    numeric := 1;
@@ -463,18 +520,10 @@ begin
            coalesce(sum(public.aquarium_aq_plankton(
                lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
            )), 0),
-           coalesce(sum(case
-               /* Трофей даёт свои 30 жемчуга в час и не получает тип/стадию; */
-               /* общие бонусы (свет, хранители, сытость) применяются ниже.   */
-               when public.aquarium_aq_fish_type(a.meta) = 'trophy_midwater' then 30
-               when public.aquarium_aq_fish_stage(a.meta) >= 2
-               then public.aquarium_aq_pearl_rarity(
-                        lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
-                    )
-                    * public.aquarium_aq_pearl_coef(public.aquarium_aq_fish_type(a.meta))
-                    * case when public.aquarium_aq_fish_stage(a.meta) >= 3 then 1.5 else 1 end
-               else 0
-           end), 0),
+           coalesce(sum(public.aquarium_aq_fish_pearl_units(
+               a.meta,
+               lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
+           )), 0),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'surface'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'midwater'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'bottom'),
@@ -483,15 +532,32 @@ begin
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'eel'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'drift'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'jelly'),
-           count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'trophy_midwater'),
            count(distinct a.item_id)::integer
       into v_fish_count, v_adults, v_plankton, v_pearl_units,
            v_surface, v_midwater, v_bottom, v_predator,
-           v_ambush, v_eel, v_drift, v_jelly, v_trophy, v_species
+           v_ambush, v_eel, v_drift, v_jelly, v_species
       from aquarium a
       left join items it on it.id = a.item_id
      where a.channel_id = p_channel_id
        and a.user_id = p_user_id;
+
+    /* Счётчики по трофейным типам: известные из конфига с нулями, плюс
+       любые trophy_* из старых данных. */
+    select coalesce(jsonb_object_agg(k.type, 0), '{}'::jsonb)
+      into v_trophy_counts
+      from unnest(public.aquarium_aq_trophy_types()) as k(type);
+
+    select v_trophy_counts || coalesce(jsonb_object_agg(t.type, t.cnt), '{}'::jsonb)
+      into v_trophy_counts
+      from (
+          select public.aquarium_aq_fish_type(a.meta) as type,
+                 count(*)::integer as cnt
+            from aquarium a
+           where a.channel_id = p_channel_id
+             and a.user_id = p_user_id
+             and public.aquarium_aq_is_trophy(a.meta)
+           group by 1
+      ) t;
 
     v_feeder := public.aquarium_aq_level(v_state.upgrades, 'feeder');
     v_filter := public.aquarium_aq_level(v_state.upgrades, 'filter');
@@ -540,8 +606,8 @@ begin
             'ambush',   v_ambush,
             'eel',      v_eel,
             'drift',    v_drift,
-            'jelly',    v_jelly,
-            'trophy_midwater', v_trophy,
+            'jelly',    v_jelly
+        ) || v_trophy_counts || jsonb_build_object(
             'species',  v_species,
             'pearlUnits',  round(v_pearl_units, 2),
             'planktonFlat', v_flat_plankton,
@@ -621,18 +687,10 @@ begin
            coalesce(sum(public.aquarium_aq_plankton(
                lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
            )), 0),
-           coalesce(sum(case
-               /* Трофей даёт свои 30 жемчуга в час и не получает тип/стадию; */
-               /* общие бонусы (свет, хранители, сытость) применяются ниже.   */
-               when public.aquarium_aq_fish_type(a.meta) = 'trophy_midwater' then 30
-               when public.aquarium_aq_fish_stage(a.meta) >= 2
-               then public.aquarium_aq_pearl_rarity(
-                        lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
-                    )
-                    * public.aquarium_aq_pearl_coef(public.aquarium_aq_fish_type(a.meta))
-                    * case when public.aquarium_aq_fish_stage(a.meta) >= 3 then 1.5 else 1 end
-               else 0
-           end), 0),
+           coalesce(sum(public.aquarium_aq_fish_pearl_units(
+               a.meta,
+               lower(coalesce(nullif(a.meta ->> 'rarity', ''), it.rarity, 'common'))
+           )), 0),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'surface'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'midwater'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'bottom'),
@@ -641,7 +699,7 @@ begin
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'eel'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'drift'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'jelly'),
-           count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'trophy_midwater'),
+           count(*) filter (where public.aquarium_aq_is_trophy(a.meta)),
            count(distinct a.item_id)::integer
       into v_fish_count, v_adults, v_plankton, v_pearl_units,
            v_surface, v_midwater, v_bottom, v_predator,
@@ -768,8 +826,8 @@ begin
     end if;
 
     /* Трофей не растёт: кормление только тратило бы планктон. */
-    if public.aquarium_aq_fish_type(v_fish.meta) = 'trophy_midwater' then
-        return jsonb_build_object('ok', false, 'code', 'not_feedable', 'reason', 'trophy_midwater');
+    if public.aquarium_aq_is_trophy(v_fish.meta) then
+        return jsonb_build_object('ok', false, 'code', 'not_feedable', 'reason', 'trophy');
     end if;
 
     v_rarity := lower(coalesce(
@@ -1711,8 +1769,10 @@ comment on function public.aquarium_limit(bigint, bigint) is
 revoke all on function public.aquarium_aq_stage(integer) from public, anon, authenticated;
 revoke all on function public.aquarium_aq_feed_cost(text) from public, anon, authenticated;
 revoke all on function public.aquarium_aq_plankton(text) from public, anon, authenticated;
+revoke all on function public.aquarium_aq_is_trophy(jsonb) from public, anon, authenticated;
 revoke all on function public.aquarium_aq_fish_type(jsonb) from public, anon, authenticated;
 revoke all on function public.aquarium_aq_fish_stage(jsonb) from public, anon, authenticated;
+revoke all on function public.aquarium_aq_fish_pearl_units(jsonb, text) from public, anon, authenticated;
 revoke all on function public.aquarium_aq_pearl_coef(text) from public, anon, authenticated;
 revoke all on function public.aquarium_aq_next(integer) from public, anon, authenticated;
 revoke all on function public.aquarium_aq_weight_stage(numeric, numeric, numeric) from public, anon, authenticated;

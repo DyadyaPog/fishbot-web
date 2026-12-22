@@ -24,6 +24,8 @@
             // Уже полный URL — оставляем как есть (с версией, если её нет).
             return /\?v=/i.test(s) ? s : `${s}?v=${v}`;
         }
+        /* Локальный путь из репозитория (демо): отдаём как есть, без Storage. */
+        if (/^assets\//i.test(s)) return s + (/[?]v=/.test(s) ? '' : '?v=' + v);
         const m = /(?:^|[\/])fish-sprites[\/]([^\/]+)$/i.exec(s);
         if (m) return `${STORAGE_BASE}/fish-sprites/${m[1]}?v=${v}`;
         // Неизвестный относительный путь — не тянем из гита.
@@ -148,18 +150,23 @@
             depth: [0.18, 0.86], cruise: 22, burst: 85, turn: 0.8,
             wander: 0.4, curiosity: 60, fear: 85, schooling: 0.25,
             tailHz: 0.5, amp: 0.05
-        },
-        /* Трофей — тайная рыба: едва плывёт в толще воды, никогда
-           не ускоряется и реагирует, когда рядом проплывает другая рыба. */
-        trophy_midwater: {
-            depth: [0.35, 0.65], cruise: 7, burst: 7, turn: 1.5,
-            wander: 0.25, curiosity: 40, fear: 40, schooling: 0,
-            tailHz: 0.45, amp: 0.03, noBurst: true,
-            /* Разворачивается быстро (turn втрое выше прочих), но редко:
-               длинная пауза между сменами направления. */
-            flipCooldown: 20
         }
     };
+
+    /* Трофейные профили приходят из contract.js (сгенерирован из
+       fishBot/src/config/aquarium-trophy-types.js). Новый trophy_* тип
+       не требует правок этого файла. */
+    function trophyRule(type) {
+        const contract = (typeof window !== 'undefined') && window.FISHBOT_CONTRACT;
+        const types = contract && contract.aquariumTrophyTypes;
+        const rule = types && typeof types === 'object' ? types[type] : null;
+        return rule && rule.profile ? rule.profile : null;
+    }
+
+    function profileOf(type) {
+        if (!type) return null;
+        return PROFILES[type] || trophyRule(type);
+    }
 
     const PREDATOR_WORDS = /(pike|zander|asp|garfish|barracuda|tuna|shark|perch)/;
     const EEL_WORDS = /(eel)/;
@@ -203,10 +210,15 @@
 
     function inferProfile(row) {
         const type = String(row.fishType || '').trim().toLowerCase();
+        const id = String(row.itemId || '').toLowerCase();
+        /* Трофейный тип со своим профилем важнее проверки hidden/unique:
+           иначе новый trophy_* перехватывался бы общим trophy_midwater. */
+        if (type.startsWith('trophy') && profileOf(type)) return type;
+        /* Старый донный трофей без fish_type в meta — по item_id. */
+        if (type === 'trophy_bottom' || /(purrca|orca_cat|cat_whale)/.test(id)) return 'trophy_bottom';
         /* Тайная или уникальная рыба — трофей, даже если в meta старый тип. */
         if (row.unique || String(row.rarity || '').toLowerCase() === 'hidden') return 'trophy_midwater';
-        if (PROFILES[type]) return type;
-        const id = String(row.itemId || '').toLowerCase();
+        if (profileOf(type)) return type;
         if (JELLY_WORDS.test(id) || /^(jelly|medusa)/.test(type)) return 'jelly';
         if (EEL_WORDS.test(id)) return 'eel';
         if (PREDATOR_WORDS.test(id)) return 'predator';
@@ -586,7 +598,7 @@
                 fish.name = row.name;
                 fish.rarity = row.rarity;
                 fish.fishType = row.fishType;
-                fish.profile = PROFILES[inferProfile(row)];
+                fish.profile = profileOf(inferProfile(row)) || PROFILES.midwater;
                 kept.push(fish);
             });
             this.fish = kept;
@@ -603,12 +615,17 @@
             /* Размер зависит от веса: чем тяжелее рыба и чем ближе её вес к
                максимальному для вида, тем больше L.*/
             const L = fishLength(row) * 0.8 * (0.8 + 0.5 * weightRatio(row));
-            const jelly = inferProfile(row) === 'jelly';
-            const trophy = inferProfile(row) === 'trophy_midwater';
+            const profileName = inferProfile(row);
+            const jelly = profileName === 'jelly';
+            const profile = profileOf(profileName) || PROFILES.midwater;
+            const trophy = profile.reactive === true;
+            const walker = profile.isWalker === true;
             const radius = jelly ? L * 0.2 : L * 0.15;
-            const profile = PROFILES[inferProfile(row)];
             const x = window.Phaser.Math.Between(this.tank.x + 40, this.tank.x + this.tank.w - 40);
-            const y = this.tank.y + this.tank.h * (profile.depth[0] + Math.random() * (profile.depth[1] - profile.depth[0]));
+            /* Донный трофей сразу стоит на дне, а не падает сверху. */
+            const y = walker
+                ? this.tank.y + this.tank.h - L * 0.35 - 8
+                : this.tank.y + this.tank.h * (profile.depth[0] + Math.random() * (profile.depth[1] - profile.depth[0]));
             const container = this.add.container(x, y);
             const rarity = RARITY_COLORS[row.rarity] ? row.rarity : 'common';
             const textureKey = jelly ? `aqua-jelly-${rarity}` : `aqua-fish-${rarity}`;
@@ -640,6 +657,24 @@
                     baseScaleX = body.scaleX;
                     baseScaleY = body.scaleY;
                 }
+            } else if (walker && hasSprite && webgl && this.add.rope) {
+                /* Донный трофей: rope, чтобы задняя часть тела и хвост
+                   изгибались независимо от передних лап. */
+                body = this.add.rope(0, 0, spriteKey, null, SEGMENTS, true);
+                const tex = this.textures.get(spriteKey).getSourceImage();
+                const scale = Math.max(0.02, (L * 1.15) / Math.max(1, tex.width));
+                body.setScale(scale);
+                useRope = true;
+                container.add(body);
+            } else if (walker && hasSprite) {
+                /* Canvas без WebGL: опора внизу у лап, чтобы существо не
+                   проваливалось под дно и не отрывалось при наклоне. */
+                body = this.add.image(0, 0, spriteKey).setOrigin(0.5, 0.9);
+                const scale = Math.max(0.02, (L * 1.15) / Math.max(1, body.width));
+                body.setScale(scale);
+                baseScaleX = body.scaleX;
+                baseScaleY = body.scaleY;
+                container.add(body);
             } else if (hasSprite && webgl && this.add.rope) {
                 /* Спрайт головой влево: rope растягивает текстуру по точкам
                    от головы слева к хвосту справа, поэтому изгиб непрерывный. */
@@ -696,7 +731,9 @@
 
             const zone = jelly
                 ? this.add.zone(0, L * 0.5, L * 0.9, L * 1.2)
-                : this.add.zone(0, 0, L, Math.max(34, L * 0.45));
+                : (walker
+                    ? this.add.zone(0, -L * 0.25, L * 1.1, Math.max(40, L * 0.75))
+                    : this.add.zone(0, 0, L, Math.max(34, L * 0.45)));
             zone.setOrigin(0.5);
             container.add(zone);
 
@@ -710,6 +747,12 @@
                 weight: row.weight,
                 jelly,
                 trophy,
+                walker,
+                walkState: 'walk',
+                walkStateTimer: 2 + Math.random() * 3,
+                stepPhase: Math.random() * Math.PI * 2,
+                walkTilt: 0,
+                focusWiggled: false,
                 unique: Boolean(row.unique),
                 reactUntil: 0,
                 reactCooldown: 0,
@@ -801,6 +844,13 @@
             fish.dragY = pointer.worldY;
             fish.vx = 0;
             fish.vy = 0;
+            if (fish.walker) {
+                /* Клик по существу — «дрыганье» на 2 секунды после отпускания. */
+                fish.walkState = 'wiggle';
+                fish.walkStateTimer = 2.0;
+                fish.focusUntil = this.time.now + 2000;
+                fish.focusWiggled = true;
+            }
             fish.container.depth = 10000;
             this.ripple(pointer.worldX, pointer.worldY);
             this.setHover(fish);
@@ -835,6 +885,21 @@
             this.fish.forEach((fish) => {
                 if (!fish.dragging) return;
                 fish.dragging = false;
+                if (fish.walker) {
+                    /* Донный трофей не получает рывок: плавно опускается на дно. */
+                    fish.vx = 0;
+                    fish.vy = 0;
+                    fish.burstLeft = 0;
+                    const wiggleLeft = Math.max(0, fish.focusUntil - this.time.now);
+                    if (wiggleLeft > 0) {
+                        fish.walkState = 'wiggle';
+                        fish.walkStateTimer = wiggleLeft / 1000;
+                    } else {
+                        fish.walkState = 'walk';
+                        fish.walkStateTimer = 1.2 + Math.random() * 1.8;
+                    }
+                    return;
+                }
                 const dx = fish.x - fish.dragX;
                 const dy = fish.y - fish.dragY;
                 const d = Math.hypot(dx, dy) || 1;
@@ -942,8 +1007,99 @@
             if (this.hovered) this.updateTooltip(this.hovered);
         }
 
+        /* Ходьба по дну, остановки, развороты и «дрыганье» донного трофея. */
+        updateWalkerFish(fish, dt, time) {
+            const p = fish.profile;
+            fish.burstLeft = 0;
+            fish.speedGlow = 0;
+
+            if (fish.dragging) {
+                /* Тащим мышкой: та же логика, что у обычной рыбы. */
+                const dx = fish.dragX - fish.x;
+                const dy = fish.dragY - fish.y;
+                const d = Math.hypot(dx, dy);
+                if (d > 0.001) {
+                    const speed = Math.min(1400, Math.max(0, d - 2) * 20);
+                    const steer = Math.min(1, 30 * dt);
+                    fish.vx += (dx / d * speed - fish.vx) * steer;
+                    fish.vy += (dy / d * speed - fish.vy) * steer;
+                } else {
+                    const damp = Math.pow(0.0001, dt);
+                    fish.vx *= damp;
+                    fish.vy *= damp;
+                }
+                fish.x += fish.vx * dt;
+                fish.y += fish.vy * dt;
+                fish.heading = fish.facingRight ? 0 : Math.PI;
+                return;
+            }
+
+            const floorY = this.tank.y + this.tank.h - fish.length * 0.35 - 8;
+            /* Плавный спуск на дно после перетаскивания (~160 px/s). */
+            if (fish.y < floorY) {
+                fish.vy = 160;
+                fish.y = Math.min(floorY, fish.y + fish.vy * dt);
+                if (fish.y >= floorY) fish.vy = 0;
+            } else {
+                fish.y = floorY;
+                fish.vy = 0;
+            }
+
+            fish.walkStateTimer -= dt;
+            if (fish.walkStateTimer <= 0) {
+                if (fish.walkState === 'walk') {
+                    if (Math.random() < 0.10) {
+                        fish.walkState = 'wiggle';
+                        fish.walkStateTimer = 2.0 + Math.random() * 1.2;
+                    } else {
+                        fish.walkState = 'idle';
+                        fish.walkStateTimer = 1.2 + Math.random() * 1.0;
+                    }
+                } else {
+                    fish.walkState = 'walk';
+                    fish.walkStateTimer = 2.5 + Math.random() * 2.5;
+                    if (Math.random() < 0.45) fish.facingRight = !fish.facingRight;
+                }
+            }
+
+            /* Клик, наведение или фокус запускают «дрыганье» на 2 секунды. */
+            const poked = fish.focusUntil > time ||
+                (this.interactive && (fish === this.hovered || fish.id === this.listHighlight));
+            if (poked && !fish.focusWiggled) {
+                fish.focusWiggled = true;
+                fish.walkState = 'wiggle';
+                fish.walkStateTimer = Math.max(fish.walkStateTimer, 2.0);
+            } else if (!poked) {
+                fish.focusWiggled = false;
+            }
+
+            const margin = Math.max(24, fish.length * 0.45);
+            const leftEdge = this.tank.x + margin;
+            const rightEdge = this.tank.x + this.tank.w - margin;
+            if (fish.walkState === 'walk') {
+                /* У стенки разворачиваемся, а не уходим за край. */
+                if (rightEdge - leftEdge > 20) {
+                    if (fish.x <= leftEdge && !fish.facingRight) fish.facingRight = true;
+                    else if (fish.x >= rightEdge && fish.facingRight) fish.facingRight = false;
+                }
+                const targetVx = (fish.facingRight ? 1 : -1) * p.cruise;
+                fish.vx += (targetVx - fish.vx) * Math.min(1, p.turn * dt);
+                fish.heading = fish.facingRight ? 0 : Math.PI;
+            } else {
+                /* idle и wiggle: скорость по X плавно гаснет до нуля. */
+                fish.vx *= Math.pow(0.0005, dt);
+                fish.heading = fish.facingRight ? 0 : Math.PI;
+            }
+
+            fish.x += fish.vx * dt;
+        }
+
         updateFish(fish, dt, pointer, pointerActive, time) {
             const p = fish.profile;
+            if (fish.walker) {
+                this.updateWalkerFish(fish, dt, time);
+                return;
+            }
             const noBurst = p.noBurst === true;
             const wasDragging = fish.dragging;
             fish.wanderTimer -= dt;
@@ -1326,19 +1482,34 @@
                                 const overlap = min - dist;
                                 /* Полное разведение за несколько проходов,
                                    а не четверть перекрытия за один кадр. */
-                                pushAx -= nx * overlap * wa * 0.8;
-                                pushAy -= ny * overlap * wa * 0.8;
-                                pushBx += nx * overlap * wb * 0.8;
-                                pushBy += ny * overlap * wb * 0.8;
+                                if (a.walker || b.walker) {
+                                    /* Донный трофей стоит на дне: его y не трогаем,
+                                       плавающую рыбу мягко отводим в сторону. */
+                                    if (a.walker && b.walker) {
+                                        pushAx -= nx * overlap * 0.5;
+                                        pushBx += nx * overlap * 0.5;
+                                    } else if (a.walker) {
+                                        pushBx += nx * overlap * 0.8;
+                                        pushBy += ny * overlap * 0.35;
+                                    } else {
+                                        pushAx -= nx * overlap * 0.8;
+                                        pushAy -= ny * overlap * 0.35;
+                                    }
+                                } else {
+                                    pushAx -= nx * overlap * wa * 0.8;
+                                    pushAy -= ny * overlap * wa * 0.8;
+                                    pushBx += nx * overlap * wb * 0.8;
+                                    pushBy += ny * overlap * wb * 0.8;
+                                }
                                 touched = true;
                             });
                         });
 
                         if (!touched) continue;
                         a.x += pushAx;
-                        a.y += pushAy;
+                        if (!a.walker) a.y += pushAy;
                         b.x += pushBx;
-                        b.y += pushBy;
+                        if (!b.walker) b.y += pushBy;
 
                         if (pass === 0) {
                             const key = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
@@ -1359,14 +1530,21 @@
                 nx /= headDist;
                 ny /= headDist;
                 /* Разлетаются после столкновения и сразу выбирают новые
-                   цели, чтобы не толкаться на одном месте. */
+                   цели, чтобы не толкаться на одном месте. Кота на дне не
+                   толкаем и не сбиваем его цель. */
+                if (a.walker && b.walker) return;
                 const scatter = 18 + Math.random() * 10;
-                a.vx -= nx * scatter * 0.5;
-                a.vy -= ny * scatter * 0.5;
-                b.vx += nx * scatter * 0.5;
-                b.vy += ny * scatter * 0.5;
-                this.pickTarget(a);
-                this.pickTarget(b);
+                if (!a.walker) {
+                    a.vx -= nx * scatter * 0.5;
+                    a.vy -= ny * scatter * 0.5;
+                    this.pickTarget(a);
+                }
+                if (!b.walker) {
+                    b.vx += nx * scatter * 0.5;
+                    b.vy += ny * scatter * 0.5;
+                    this.pickTarget(b);
+                }
+                if (a.walker || b.walker) return;
                 const invSum = a.invMass + b.invMass;
                 const rvx = b.vx - a.vx;
                 const rvy = b.vy - a.vy;
@@ -1386,6 +1564,17 @@
         }
 
         applyBounds(fish) {
+            if (fish.walker) {
+                /* Кот ходит только по дну: по X не за край, по Y — в пределах
+                   аквариума, даже когда его тащат мышкой. */
+                fish.x = window.Phaser.Math.Clamp(
+                    fish.x, this.tank.x + 20, this.tank.x + this.tank.w - 20
+                );
+                const top = this.tank.y + 20;
+                const bottom = this.tank.y + this.tank.h - 20;
+                if (top < bottom) fish.y = window.Phaser.Math.Clamp(fish.y, top, bottom);
+                return;
+            }
             const my = fish.jelly ? fish.length * 0.9 + 6 : fish.length * 0.22 + 5;
             const minY = this.tank.y + my;
             const maxY = this.tank.y + this.tank.h - my;
@@ -1439,6 +1628,132 @@
             fish.visualY += (fish.y - fish.visualY) * follow;
             fish.container.setPosition(fish.visualX, fish.visualY);
             if (!fish.dragging) fish.container.depth = active ? 9000 : fish.y;
+
+            if (fish.walker) {
+                /* Спрайт головой влево: для движения вправо зеркалим по X. */
+                const scaleXSign = fish.facingRight ? -1 : 1;
+                fish.container.setScale(scaleXSign, 1);
+                const rope = fish.useRope && fish.body && fish.body.points;
+                /* Graphics тоже умеет setScale, поэтому картинку отличаем по
+                   отсутствию clear: иначе заглушка без спрайта осталась бы пустой. */
+                const isImage = !rope && fish.body && fish.body.setScale && !fish.body.clear;
+                const tex = rope && fish.spriteKey
+                    ? this.textures.get(fish.spriteKey).getSourceImage()
+                    : null;
+                const W = tex ? tex.width : 100;
+                const H = tex ? tex.height : 200;
+                const setRopePoints = (makeShift) => {
+                    const points = [];
+                    for (let i = 0; i < SEGMENTS; i += 1) {
+                        const u = i / (SEGMENTS - 1);
+                        const shift = makeShift(u) || {};
+                        points.push({
+                            x: -W * 0.5 + W * u + (shift.x || 0),
+                            y: shift.y || 0
+                        });
+                    }
+                    fish.body.setPoints(points);
+                    fish.body.setDirty();
+                };
+
+                if (fish.walkState === 'walk') {
+                    /* Переваливающаяся походка с подпрыгиванием на шаге. */
+                    fish.stepPhase += dt * 11;
+                    const step = Math.sin(fish.stepPhase);
+                    const bounce = Math.abs(step);
+                    fish.walkTilt = step * 0.08;
+                    fish.container.setRotation(fish.walkTilt);
+                    if (rope) {
+                        /* Хвост (u > 0.55) довольно виляет при ходьбе. */
+                        fish.body.x = 0;
+                        fish.body.y = -bounce * 4;
+                        setRopePoints((u) => ({
+                            y: u > 0.55
+                                ? Math.sin(fish.stepPhase * 0.9 - (u - 0.55) * 5) *
+                                    H * 0.05 * ((u - 0.55) / 0.45)
+                                : 0
+                        }));
+                    } else if (isImage) {
+                        fish.body.x = 0;
+                        fish.body.y = -bounce * 4;
+                        fish.body.setScale(
+                            fish.baseScaleX * (1 + bounce * 0.04),
+                            fish.baseScaleY * (1 - bounce * 0.05)
+                        );
+                    } else if (fish.body && fish.body.clear) {
+                        fish.body.y = 0;
+                        this.drawFishBody(fish, time);
+                    }
+                } else if (fish.walkState === 'wiggle') {
+                    /* Энергичное «дрыганье жопой»: передние лапы на дне,
+                       задняя часть и хвост подбрасываются вверх-вниз. */
+                    fish.stepPhase += dt * 12;
+                    const twerk = Math.sin(fish.stepPhase);
+                    const doubleBeat = Math.sin(fish.stepPhase * 2);
+                    if (rope) {
+                        fish.body.x = 0;
+                        fish.body.y = 0;
+                        setRopePoints((u) => {
+                            if (u <= 0.42) {
+                                return { y: Math.sin(fish.stepPhase) * 0.8 };
+                            }
+                            const backFactor = Math.max(0, (u - 0.42) / 0.58);
+                            const lift = -Math.abs(twerk) * (H * 0.28) * Math.pow(backFactor, 1.15)
+                                + doubleBeat * (H * 0.06) * backFactor;
+                            const squashX = -Math.abs(twerk) * (W * 0.04) * backFactor;
+                            return { x: squashX, y: lift };
+                        });
+                        fish.container.setRotation(scaleXSign * -0.06 + twerk * 0.03);
+                    } else if (isImage) {
+                        fish.container.setRotation(twerk * 0.14);
+                        fish.body.y = -Math.abs(twerk) * 5.5;
+                        fish.body.x = Math.abs(twerk) * 3.5;
+                        fish.body.setScale(
+                            fish.baseScaleX * (1 + doubleBeat * 0.07),
+                            fish.baseScaleY * (1 - doubleBeat * 0.09)
+                        );
+                    } else {
+                        fish.container.setRotation(twerk * 0.14);
+                        if (fish.body && fish.body.clear) this.drawFishBody(fish, time);
+                    }
+                } else {
+                    /* idle: спокойное стояние, тело плавно возвращается в покой. */
+                    const k = Math.min(1, 6 * dt);
+                    fish.container.rotation += (0 - fish.container.rotation) * k;
+                    if (rope) {
+                        fish.body.x = 0;
+                        fish.body.y += (0 - fish.body.y) * k;
+                        setRopePoints((u) => ({
+                            y: u > 0.5
+                                ? Math.sin(time / 700 + fish.phase - u * 3.2) *
+                                    H * 0.025 * Math.pow((u - 0.5) / 0.5, 1.5)
+                                : 0
+                        }));
+                    } else if (isImage) {
+                        fish.body.x += (0 - fish.body.x) * k;
+                        fish.body.y += (0 - fish.body.y) * k;
+                        const breath = Math.sin(time / 900 + fish.phase);
+                        fish.body.setScale(
+                            fish.baseScaleX * (1 + breath * 0.02),
+                            fish.baseScaleY * (1 - breath * 0.015)
+                        );
+                    } else if (fish.body && fish.body.clear) {
+                        fish.body.y = 0;
+                        this.drawFishBody(fish, time);
+                    }
+                }
+
+                if (fish.zone) {
+                    if (fish.dragging) {
+                        fish.zone.setPosition(fish.dragX - fish.x, fish.dragY - fish.y);
+                        fish.zone.setScale(Math.max(1, fish.length / 60));
+                    } else {
+                        fish.zone.setPosition(0, -fish.length * 0.25);
+                        fish.zone.setScale(1);
+                    }
+                }
+                return;
+            }
 
             if (fish.jelly) {
                 /* Медуза всегда вертикальна: голова сверху, щупальца снизу. */

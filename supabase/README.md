@@ -139,6 +139,10 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 101 | `101_artifact_shop_schedule.sql` | расписание магазина артефактов в базе: таблица `artifact_shop_schedule` (время суток или каждые N часов с задержкой), `shop_state.schedule_ignored_before` для ручного закрытия; статус считает `artifact_shop_status` из `rpc/shop.sql` |
 | 102 | `102_consumable_shop.sql` | расходники с ценой в обычном магазине: `buy_item` и `buy_item_impl` разрешают покупку `consumable` (без автоэкипировки), стаки складываются |
 | 103 | `103_consumable_buffs_web.sql` | использование расходников на сайте: таблица `consumable_buffs` с описанием баффов, RPC `use_consumable(p_inventory_id)` для `authenticated` (проверка владельца, списание предмета, продление/создание `player_buffs`); `my_inventory.usable` |
+| 104 | `104_trophy_bottom.sql` | донный трофей из `loot-table.json` в справочнике `items`: тайная рыба `sleepy_cat` с `fish_type = 'trophy_bottom'` (в сцене ходит по дну, кормление запрещено); строка совпадает с сидом и синхронизацией каталога бота |
+| 105 | `105_trophy_pearl_100.sql` | бонус трофеев поднят до 100 💎/ч: база жемчуга тайной и уникальной рыбы (`trophy_midwater`) в `aquarium_aq_json` и `aquarium_aq_tick` — 100 вместо 30; тела функций — `rpc/aquarium_progression.sql` |
+| 106 | `106_aquarium_pearl_units.sql` | вклад одной рыбы в жемчуг вынесен в одну функцию `aquarium_aq_fish_pearl_units` (трофей 100, остальные — редкость × тип × стадия); `aquarium_aq_json` и `aquarium_aq_tick` вызывают её; схема не меняется, тело — `rpc/aquarium_progression.sql` |
+| 107 | `107_aquarium_trophy_types.sql` | признак трофея отделён от типа: `aquarium_aq_is_trophy` (hidden/unique) запрещает кормление, `aquarium_aq_fish_type` сохраняет трофейный тип (`trophy_midwater`, `trophy_bottom`), `aquarium_aq_trophy_pearl_base` задаёт базу жемчуга по типу; `typeEffects` отдаёт счётчики по каждому трофейному типу (`trophy_midwater`, `trophy_bottom` и любой `trophy_*`) с нулями для типов из конфига; тело прогресса — `rpc/aquarium_progression.sql`, а `aquarium_aq_trophy_pearl_base` — в сгенерированном `rpc/aquarium_00_trophy_types.sql` из `fishBot/src/config/aquarium-trophy-types.js` (`npm run contract:export`) |
 
 Чеклист по порядку — по строке на один запуск в SQL Editor:
 
@@ -228,6 +232,10 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 101_artifact_shop_schedule.sql
 102_consumable_shop.sql
 103_consumable_buffs_web.sql
+104_trophy_bottom.sql
+105_trophy_pearl_100.sql
+106_aquarium_pearl_units.sql
+107_aquarium_trophy_types.sql
 ```
 
 `00_reset_db.sql` и `00b_backfill_migrations.sql` в чеклист не входят: первый нужен

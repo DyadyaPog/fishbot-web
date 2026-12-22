@@ -2,6 +2,15 @@
 // Те же числа живут в SQL: aquarium_aq_type_mods() и aquarium_aq_pearl_coef().
 // Меняешь число здесь — поменяй его там и в fishBot/docs/systems/aquarium.md.
 
+const MODULE_VERSION = new URL(import.meta.url).search;
+const { TROPHY_TYPES } = await import(`./aquarium-trophy-types.js${MODULE_VERSION}`);
+
+/* Трофейные типы (role и pearlBase) приходят из сгенерированного модуля:
+   источник правды — fishBot/src/config/aquarium-trophy-types.js. */
+const TROPHY_RULES = Object.fromEntries(
+    Object.entries(TROPHY_TYPES).map(([key, rule]) => [key, { role: rule.role, pearlBase: rule.pearlBase }])
+);
+
 export const TYPE_RULES = {
     surface:  { role: 'Собиратель', pearl: 0.8, planktonFlat: 5 },
     midwater: { role: 'Труженик',   pearl: 1,   feedDiscountPct: 10 },
@@ -11,9 +20,7 @@ export const TYPE_RULES = {
     eel:      { role: 'Энергетик',  pearl: 1,   planktonPct: 5, planktonCapPct: 25 },
     drift:    { role: 'Глубинный',  pearl: 1.1, offlinePer: 2 },
     jelly:    { role: 'Экзот',      pearl: 1.2, planktonPct: 10 },
-    /* Трофей — тайная рыба: своя база жемчуга без своих множителей.
-       Ключ trophy_midwater: трофей держится в толще воды, поведение своё. */
-    trophy_midwater: { role: 'Трофей', pearlBase: 30 }
+    ...TROPHY_RULES
 };
 
 export const TYPE_KEYS = Object.keys(TYPE_RULES);
@@ -44,13 +51,25 @@ export function rarityPearl(rarity) {
 export const FEED_PRICE_FACTOR = 1 - TYPE_RULES.midwater.feedDiscountPct / 100;
 export const PREDATOR_SATIETY_FACTOR = 1 - TYPE_RULES.predator.satietySavePct / 100;
 
-/* Тип рыбы: тайная или уникальная рыба — всегда трофей, иначе метка из meta.
-   То же правило в SQL aquarium_aq_fish_type и в сцене аквариума. */
-export function fishTypeOf(row) {
+/* Признак трофея: тайная или уникальная рыба. То же правило в SQL
+   aquarium_aq_is_trophy. */
+export function isTrophyFish(row) {
     const rarity = String(row && row.rarity || '').toLowerCase();
     const unique = Boolean(row && (row.unique || row.is_unique));
-    if (unique || rarity === 'hidden') return 'trophy_midwater';
-    return String(row && (row.fishType || row.fish_type) || '').toLowerCase();
+    return unique || rarity === 'hidden';
+}
+
+/* Тип рыбы: у трофея сохраняется его трофейный тип из реестра TROPHY_TYPES,
+   если он там есть; иначе — общий trophy_midwater. У остальных рыб —
+   fish_type из meta. То же правило в SQL aquarium_aq_fish_type. */
+export function fishTypeOf(row) {
+    const stored = String(row && (row.fishType || row.fish_type) || '').toLowerCase();
+    if (isTrophyFish(row)) {
+        const rule = TYPE_RULES[stored];
+        if (rule && rule.pearlBase != null) return stored;
+        return 'trophy_midwater';
+    }
+    return stored;
 }
 
 export function pearlCoef(type) {
@@ -59,10 +78,11 @@ export function pearlCoef(type) {
 }
 
 /* База жемчуга одной рыбы до общих бонусов аквариума.
-   Трофей даёт 30 всегда, остальные — от редкости, типа и стадии. */
+   Трофей даёт pearlBase своего типа, остальные — от редкости, типа и стадии. */
 export function fishPearlUnits(row, stage = 2) {
     const type = fishTypeOf(row);
-    if (type === 'trophy_midwater') return TYPE_RULES.trophy_midwater.pearlBase;
+    const rule = TYPE_RULES[type];
+    if (rule && rule.pearlBase != null) return rule.pearlBase;
     if (Number(stage) < 2) return 0;
     return rarityPearl(row && row.rarity)
         * pearlCoef(type)
