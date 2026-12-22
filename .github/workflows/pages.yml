@@ -74,12 +74,21 @@ jobs:
           p.write_text(s)
           PY
 
-      # Собираем чистый артефакт: только то, что должно быть доступно посетителю.
-      - name: Stage site files
+      # Устанавливаем инструменты минификации (только во время сборки, в репозиторий не попадают).
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install minify dependencies
+        run: npm install --no-save terser@5 clean-css@5 html-minifier-terser@7
+
+      # Собираем чистый артефакт: минифицированные файлы сайта в _site/.
+      - name: Build site
+        run: node scripts/minify.mjs
+
+      - name: Verify staged files
         run: |
-          mkdir -p _site
-          cp index.html help.html config.js _site/
-          cp -r assets _site/
           test -f _site/index.html
           test -f _site/help.html
           test -f _site/config.js
