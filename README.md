@@ -29,7 +29,7 @@ Twitch: зритель видит свой баланс, уровень и ул�
 
 ## Как устроен
 
-- Чистая статика без сборки: `index.html`, `help.html`, `config.js`,
+- Статика без обязательной сборки: `index.html`, `help.html`, `config.js`,
   `assets/app.js` (точка входа модулей), `assets/modules/` (ядро и вкладки),
   `assets/style.css`, `assets/version.js`, `assets/help.js`.
 - ES-модули браузер не загружает через `file://`, поэтому локально страницу
@@ -242,6 +242,7 @@ python -m http.server 4173
 | `node scripts/migrate.mjs --dry` | Печатает имена ожидающих шагов и `rpc/*.sql`, которые будут применены. | Выполняет `00_schema_migrations.sql` (как `--status`); сами шаги и RPC не применяет |
 | `node scripts/migrate.mjs [--help]` | Применяет неприменённые шаги `NN_*.sql` по порядку и всегда перечитывает `supabase/rpc/*.sql`, даже если новых шагов нет. | **Пишет в БД** |
 | `node scripts/optimize-images.mjs` | Пересобирает `.webp` из `assets/fish-images-full/` в `assets/fish-images/` (нужен `sharp`: `npm install sharp`); другие расширения пропускает. | Создаёт/перезаписывает файлы картинок |
+| `node scripts/minify.mjs` | Минифицирует статику (JS/CSS/HTML) в `_site/` для публикации; имена файлов и `?v=` не меняются. Нужны dev-зависимости `terser`, `clean-css`, `html-minifier-terser` (`npm install`). | Создаёт/перезаписывает `_site/` |
 
 Если таблицы схемы принадлежат `supabase_admin` (локальный Supabase), `migrate.mjs`
 сам пробует войти под этой ролью с тем же паролем пулера. Ручной `SET ROLE` не нужен.
@@ -249,7 +250,7 @@ python -m http.server 4173
 Если в рабочей копии есть `package.json` (он в `.gitignore`), доступны короткие
 алиасы: `npm run check` (синтаксис `app.js`/`help.js`/`version.js`/`config.js` +
 `check-contract` и `check-docs`), `npm run db:status`, `npm run db:migrate`,
-`npm run db:migrate -- --dry`, `npm run images:optimize`. В свежем клоне надёжнее
+`npm run db:migrate -- --dry`, `npm run images:optimize`, `npm run build`. В свежем клоне надёжнее
 вызывать скрипты напрямую через `node`.
 
 Полностью без записи в базу проверяет только `npm run db:check` в `fishBot/`.
