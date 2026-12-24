@@ -123,6 +123,9 @@ end $$;
 comment on function public.hidden_player_copy_guard() is
     'Не даёт записать вторую копию тайной рыбы игроку: проверяет inventory и aquarium, пропускает перенос той же рыбы (origin_event_id и created_at).';
 
+-- Триггерная функция: её вызывает только триггер, RPC-доступ никому не нужен.
+revoke all on function public.hidden_player_copy_guard() from public, anon, authenticated;
+
 drop trigger if exists inventory_hidden_player_insert_guard on public.inventory;
 create trigger inventory_hidden_player_insert_guard
     before insert on public.inventory

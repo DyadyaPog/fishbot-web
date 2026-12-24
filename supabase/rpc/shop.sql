@@ -71,8 +71,8 @@ $$;
 comment on function public.shop_items(text) is
     'Витрина магазина по редкости: снаряжение, платные расходники и артефакты с ценой, описанием, уровнем, типом артефакта, возможными статами и модификаторами снаряжения.';
 
-revoke all on function public.shop_items(text) from public;
-grant execute on function public.shop_items(text) to anon, authenticated, service_role;
+revoke all on function public.shop_items(text) from public, anon, authenticated;
+grant execute on function public.shop_items(text) to service_role;
 
 create or replace function public.my_shop(p_rarity text default null)
 returns jsonb
@@ -328,8 +328,8 @@ $$;
 comment on function public.artifact_shop_open(bigint) is
     'Открыт ли магазин артефактов канала: ручное окно или окно расписания из artifact_shop_status.';
 
-revoke all on function public.artifact_shop_open(bigint) from public, anon;
-grant execute on function public.artifact_shop_open(bigint) to authenticated, service_role;
+revoke all on function public.artifact_shop_open(bigint) from public, anon, authenticated;
+grant execute on function public.artifact_shop_open(bigint) to service_role;
 
 create or replace function public.buy_artifact(
     p_item_id    text,

@@ -83,8 +83,8 @@ end $$;
 comment on function public.aquarium_capacity(bigint) is
     'Кабинет: сколько рыб помещается в аквариум игрока на этом канале.';
 
-revoke all on function public.aquarium_capacity(bigint) from public, anon;
-grant execute on function public.aquarium_capacity(bigint) to authenticated;
+revoke all on function public.aquarium_capacity(bigint) from public, anon, authenticated;
+-- Устарела: кабинет берёт предел из my_channel (aquarium_state.limit). Внешним ролям не выдаётся.
 
 -- ---------------------------------------------------------------------------
 -- aquarium_add(): лимит больше не аргумент. Старую четырёхаргументную версию

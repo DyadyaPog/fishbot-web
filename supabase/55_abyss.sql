@@ -131,7 +131,12 @@ create index if not exists idx_abyss_dives_user
 -- Статистика сезона: агрегат по прогрессу, без отдельной таблицы
 -- ---------------------------------------------------------------------------
 
-create or replace view abyss_season_stats as
+-- security_invoker = true: представление работает с правами вызывающего, а не
+-- владельца (postgres). Без этого Supabase Linter считает вьюху SECURITY DEFINER.
+-- Читает сводку только бот (service_role): у него есть права на таблицы и обход
+-- RLS. У anon и authenticated доступа к вьюхе и её таблицам нет.
+create or replace view abyss_season_stats
+with (security_invoker = true) as
 select s.id                                        as season_id,
        s.channel_id,
        s.season_no,
@@ -153,6 +158,9 @@ select s.id                                        as season_id,
 
 comment on view abyss_season_stats is
     'Агрегаты сезона Бездны: участники, нырки, обрывы, глубина, взятое дно, осколки.';
+
+revoke all on abyss_season_stats from anon, authenticated;
+grant select on abyss_season_stats to service_role;
 
 -- ---------------------------------------------------------------------------
 -- RLS и права

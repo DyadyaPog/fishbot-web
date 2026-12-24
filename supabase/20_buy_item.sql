@@ -550,7 +550,10 @@ end $$;
 comment on function admin_grant_item(text, bigint, bigint, integer, text, text) is
     'Админская выдача снаряжения или расходника: прочность из items, инвентарь и событие admin_grant.';
 
-revoke all on function admin_grant_item(text, bigint, bigint, integer, text, text) from public;
+-- anon и authenticated закрываем явно: право на них пришло из default privileges
+-- в 00_reset_db.sql, а revoke ... from public его не снимает.
+revoke all on function admin_grant_item(text, bigint, bigint, integer, text, text)
+    from public, anon, authenticated;
 grant execute on function admin_grant_item(text, bigint, bigint, integer, text, text)
     to service_role;
 

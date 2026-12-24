@@ -29,6 +29,7 @@ comment on table abyss_channel_config is
 alter table abyss_channel_config enable row level security;
 
 -- Политик нет: читает и пишет только бот (service_role обходит RLS).
+revoke all on table public.abyss_channel_config from public, anon, authenticated;
 grant select, insert, update, delete on abyss_channel_config to service_role;
 
 select register_migration('56_abyss_channel_config.sql');

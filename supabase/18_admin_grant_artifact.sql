@@ -218,7 +218,10 @@ end $$;
 comment on function admin_grant_artifact(text, bigint, bigint, text, text) is
     'Админская выдача артефакта: ролл статов, проверка типа, инвентарь и событие admin_grant.';
 
-revoke all on function admin_grant_artifact(text, bigint, bigint, text, text) from public;
+-- anon и authenticated закрываем явно: право на них пришло из default privileges
+-- в 00_reset_db.sql, а revoke ... from public его не снимает.
+revoke all on function admin_grant_artifact(text, bigint, bigint, text, text)
+    from public, anon, authenticated;
 grant execute on function admin_grant_artifact(text, bigint, bigint, text, text) to service_role;
 
 -- Отметка в учёте миграций: повторный запуск этого файла будет остановлен.

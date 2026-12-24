@@ -111,6 +111,9 @@ end $$;
 comment on function public.bump_player_catch_history() is
     'Увеличивает счётчик и сумму цен истории уловов при вставке в catches; мусор считается без id.';
 
+-- Триггерная функция: её вызывает только триггер, RPC-доступ никому не нужен.
+revoke all on function public.bump_player_catch_history() from public, anon, authenticated;
+
 drop trigger if exists catches_history_trigger on public.catches;
 create trigger catches_history_trigger
     after insert on public.catches

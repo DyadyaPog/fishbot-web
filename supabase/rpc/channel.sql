@@ -14,6 +14,51 @@
 -- аквариума (aquarium_cabinet_status) начисляет производство.
 
 -- ---------------------------------------------------------------------------
+-- Строки рейтинга для вьюхи channel_ranking (security_invoker). Сама вьюха
+-- прав не имеет, поэтому проверка доступа здесь: только каналы, где у
+-- auth.uid() есть игрок. security definer нужен, чтобы RLS на players не
+-- скрывал соперников.
+-- ---------------------------------------------------------------------------
+create or replace function public.channel_ranking_rows()
+returns table (
+    channel_id  bigint,
+    username    text,
+    balance     integer,
+    xp          integer,
+    level       integer,
+    fish_caught integer,
+    place       bigint
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select
+        p.channel_id,
+        p.username,
+        p.balance,
+        p.xp,
+        level_from_xp(p.xp) as level,
+        p.fish_caught,
+        rank() over (partition by p.channel_id order by p.balance desc) as place
+    from public.players p
+    where exists (
+        select 1
+        from public.players me
+        join public.accounts a on a.user_id = me.user_id
+        where me.channel_id = p.channel_id
+          and a.auth_id = (select auth.uid())
+    );
+$$;
+
+comment on function public.channel_ranking_rows() is
+    'Рейтинг каналов по балансу без Twitch ID; строки только по каналам, где у auth.uid() есть игрок.';
+
+revoke all on function public.channel_ranking_rows() from public, anon, authenticated;
+grant execute on function public.channel_ranking_rows() to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- Строки аквариума для карточки и сцены. Внутренняя функция: её вызывают
 -- my_channel и RPC действий аквариума, которые сами проверяют владельца.
 -- ---------------------------------------------------------------------------

@@ -67,7 +67,7 @@ $$;
 comment on function shop_items(text) is
     'Витрина магазина по редкости: снаряжение и артефакты с ценой, уровнем, типом артефакта, возможными статами и модификаторами снаряжения.';
 
-revoke all on function shop_items(text) from public;
-grant execute on function shop_items(text) to anon, authenticated, service_role;
+revoke all on function shop_items(text) from public, anon, authenticated;
+grant execute on function shop_items(text) to service_role;
 
 select register_migration('28_shop_items_modifiers.sql');

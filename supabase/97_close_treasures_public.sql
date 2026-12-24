@@ -18,9 +18,14 @@ select assert_migration('97_close_treasures_public.sql');
 -- Скрипт идемпотентен.
 -- ============================================================================
 
+-- security_invoker = true: представление работает с правами вызывающего, а не
+-- владельца (postgres). Без этого Supabase Linter считает вьюху SECURITY DEFINER.
+-- Чтобы authenticated читал вьюху, ему выданы права только на колонки витрины
+-- и добавлена политика RLS: строки рыб и сокровищ остаются закрыты.
 drop view if exists public.items_public;
 
-create view public.items_public as
+create view public.items_public
+with (security_invoker = true) as
 select
     id,
     name,
@@ -42,6 +47,18 @@ comment on view public.items_public is
 
 revoke all on public.items_public from anon, authenticated;
 grant select on public.items_public to authenticated;
+
+-- Таблица items по-прежнему закрыта: у authenticated есть чтение только колонок
+-- витрины и только строк не-рыб и не-сокровищ (для security_invoker-вьюхи).
+drop policy if exists "items: витрина" on public.items;
+create policy "items: витрина" on public.items
+    for select to authenticated
+    using (kind not in ('fish', 'treasure'));
+
+revoke all on public.items from anon, authenticated;
+grant select (id, name, rarity, price, kind, level_required, max_uses, description,
+              type_modifiers, rarity_modifiers, image_path, sprite_path)
+    on public.items to authenticated;
 
 -- Отметка в учёте миграций.
 select register_migration('97_close_treasures_public.sql');

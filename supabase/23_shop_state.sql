@@ -77,8 +77,8 @@ $$;
 comment on function artifact_shop_open(bigint) is
     'Открыт ли магазин артефактов канала: проверяет окно shop_state.';
 
-revoke all on function artifact_shop_open(bigint) from public, anon;
-grant execute on function artifact_shop_open(bigint) to authenticated, service_role;
+revoke all on function artifact_shop_open(bigint) from public, anon, authenticated;
+grant execute on function artifact_shop_open(bigint) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- buy_artifact_impl(): покупка без проверки окна магазина

@@ -401,7 +401,10 @@ end $$;
 comment on function cleanse_artifact(bigint, text, text) is
     'Снимает проклятие артефакта: свиток, иначе гадалка. Ролл и списание — в базе.';
 
-revoke all on function cleanse_artifact(bigint, text, text) from public;
+-- anon закрываем явно: право на него пришло из default privileges в
+-- 00_reset_db.sql, а revoke ... from public его не снимает. authenticated
+-- остаётся: кнопка «Очистить» в кабинете вызывает RPC под вошедшим игроком.
+revoke all on function cleanse_artifact(bigint, text, text) from public, anon;
 grant execute on function cleanse_artifact(bigint, text, text) to authenticated, service_role;
 
 revoke all on function artifact_roll_effect(jsonb) from public, anon, authenticated;

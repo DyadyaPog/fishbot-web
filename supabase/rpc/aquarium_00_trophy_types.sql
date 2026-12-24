@@ -7,6 +7,7 @@ create or replace function public.aquarium_aq_trophy_types()
 returns text[]
 language sql
 immutable
+set search_path = public
 as $$
     select array['trophy_midwater', 'trophy_bottom']::text[];
 $$;
@@ -18,6 +19,7 @@ create or replace function public.aquarium_aq_trophy_pearl_base(p_type text)
 returns numeric
 language sql
 immutable
+set search_path = public
 as $$
     select case lower(btrim(coalesce(p_type, '')))
         when 'trophy_midwater' then 100

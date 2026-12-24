@@ -61,7 +61,6 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 0 | `00_schema_migrations.sql` | учёт шагов: `schema_migrations`, `migration_order`, `assert/register_migration` |
 | 0b | `00b_backfill_migrations.sql` | отмечает уже существующие шаги (по фактическому наличию объектов) |
 | 1 | `01_items.sql` | таблица `items` |
-| 2 | `02_items_seed.sql` | справочник предметов (повторяемый) |
 | 3 | `03_channels.sql`, `03_channels_seed.sql` | каналы и их строки |
 | 4 | `04_accounts.sql` | связка Twitch ID ↔ Supabase Auth |
 | 5 | `05_players.sql`, `05_check_levels.sql` | игроки по каналам, функции уровня, проверка порогов |
@@ -139,7 +138,6 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 | 101 | `101_artifact_shop_schedule.sql` | расписание магазина артефактов в базе: таблица `artifact_shop_schedule` (время суток или каждые N часов с задержкой), `shop_state.schedule_ignored_before` для ручного закрытия; статус считает `artifact_shop_status` из `rpc/shop.sql` |
 | 102 | `102_consumable_shop.sql` | расходники с ценой в обычном магазине: `buy_item` и `buy_item_impl` разрешают покупку `consumable` (без автоэкипировки), стаки складываются |
 | 103 | `103_consumable_buffs_web.sql` | использование расходников на сайте: таблица `consumable_buffs` с описанием баффов, RPC `use_consumable(p_inventory_id)` для `authenticated` (проверка владельца, списание предмета, продление/создание `player_buffs`); `my_inventory.usable` |
-| 104 | `104_trophy_bottom.sql` | донный трофей из `loot-table.json` в справочнике `items`: тайная рыба `sleepy_cat` с `fish_type = 'trophy_bottom'` (в сцене ходит по дну, кормление запрещено); строка совпадает с сидом и синхронизацией каталога бота |
 | 105 | `105_trophy_pearl_100.sql` | бонус трофеев поднят до 100 💎/ч: база жемчуга тайной и уникальной рыбы (`trophy_midwater`) в `aquarium_aq_json` и `aquarium_aq_tick` — 100 вместо 30; тела функций — `rpc/aquarium_progression.sql` |
 | 106 | `106_aquarium_pearl_units.sql` | вклад одной рыбы в жемчуг вынесен в одну функцию `aquarium_aq_fish_pearl_units` (трофей 100, остальные — редкость × тип × стадия); `aquarium_aq_json` и `aquarium_aq_tick` вызывают её; схема не меняется, тело — `rpc/aquarium_progression.sql` |
 | 107 | `107_aquarium_trophy_types.sql` | признак трофея отделён от типа: `aquarium_aq_is_trophy` (hidden/unique) запрещает кормление, `aquarium_aq_fish_type` сохраняет трофейный тип (`trophy_midwater`, `trophy_bottom`), `aquarium_aq_trophy_pearl_base` задаёт базу жемчуга по типу; `typeEffects` отдаёт счётчики по каждому трофейному типу (`trophy_midwater`, `trophy_bottom` и любой `trophy_*`) с нулями для типов из конфига; тело прогресса — `rpc/aquarium_progression.sql`, а `aquarium_aq_trophy_pearl_base` — в сгенерированном `rpc/aquarium_00_trophy_types.sql` из `fishBot/src/config/aquarium-trophy-types.js` (`npm run contract:export`) |
@@ -152,7 +150,6 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 ```text
 00_schema_migrations.sql
 01_items.sql
-02_items_seed.sql
 03_channels.sql
 03_channels_seed.sql
 04_accounts.sql
@@ -232,7 +229,6 @@ Read-only проверка без записи — `cd fishBot && npm run db:che
 101_artifact_shop_schedule.sql
 102_consumable_shop.sql
 103_consumable_buffs_web.sql
-104_trophy_bottom.sql
 105_trophy_pearl_100.sql
 106_aquarium_pearl_units.sql
 107_aquarium_trophy_types.sql

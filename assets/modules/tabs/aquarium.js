@@ -50,13 +50,18 @@ export function createAquariumTab(app) {
         return new Date().toISOString().slice(0, 10);
     }
 
+    function exchangeCapForLevel(level) {
+        return EXCHANGE_CAP + 5000 * Math.max(0, Math.floor(Number(level) || 0));
+    }
+
     function demoExchangeInfo(aq) {
         const spent = aq.exchangeDay === todayKey() ? Number(aq.exchangeGold) || 0 : 0;
+        const cap = exchangeCapForLevel((aq && aq.upgrades && aq.upgrades.exchange) || 0);
         return {
             rate: EXCHANGE_RATE,
-            cap: EXCHANGE_CAP,
+            cap,
             gold: spent,
-            left: Math.max(0, EXCHANGE_CAP - spent)
+            left: Math.max(0, cap - spent)
         };
     }
 
@@ -155,12 +160,13 @@ export function createAquariumTab(app) {
 
     /* Улучшения для демо-режима. В настоящем кабинете цену и максимум
        присылает база в ответе aquarium_cabinet_status. */
-    const UPGRADE_ORDER = ['feeder', 'filter', 'light', 'pump'];
+    const UPGRADE_ORDER = ['feeder', 'filter', 'light', 'pump', 'exchange'];
     const UPGRADE_DEFS = {
         feeder: { title: 'Кормушка', base: 50, gold: 500, growth: 1.35, max: 10, effect: '+25% планктона за уровень' },
         filter: { title: 'Фильтр', base: 75, gold: 750, growth: 1.35, max: 10, effect: 'Сытость падает на 8% медленнее за уровень' },
         light: { title: 'Свет', base: 100, gold: 1000, growth: 1.35, max: 10, effect: '+20% жемчуга за уровень' },
-        pump: { title: 'Насос', base: 150, gold: 1500, growth: 1.35, max: 10, effect: '+1 час оффлайна за уровень' }
+        pump: { title: 'Насос', base: 150, gold: 1500, growth: 1.35, max: 10, effect: '+1 час оффлайна за уровень' },
+        exchange: { title: 'Увеличение лимита обмена', base: 50, gold: 2500, plankton: 1500, growth: 1.25, max: 20, effect: '+5 000 💰/день к лимиту обмена' }
     };
 
     /* Короткая подпись «что даёт» — одна на демо и на данные из базы. */
@@ -168,7 +174,8 @@ export function createAquariumTab(app) {
         feeder: 'больше планктона',
         filter: 'медленнее падает сытость',
         light: 'больше жемчуга',
-        pump: 'дольше оффлайн-прогресс'
+        pump: 'дольше оффлайн-прогресс',
+        exchange: 'выше суточный лимит обмена'
     };
 
     /* Стадия по весу: доля веса внутри диапазона вида. Четверти диапазона:
@@ -222,6 +229,8 @@ export function createAquariumTab(app) {
                 return level ? `Сейчас: +${level * 20}% жемчуга` : 'Сейчас: без бонуса';
             case 'pump':
                 return `Сейчас: ${Math.min(24, 4 + level)} ч оффлайна`;
+            case 'exchange':
+                return `Сейчас: ${50000 + 5000 * level} 💰/день`;
             default:
                 return '';
         }
@@ -303,6 +312,7 @@ export function createAquariumTab(app) {
                 max: def.max,
                 cost: Math.round(def.base * Math.pow(def.growth, level)),
                 gold: Math.round(def.gold * Math.pow(def.growth, level)),
+                plankton: def.plankton ? Math.round(def.plankton * Math.pow(def.growth, level)) : 0,
                 title: def.title,
                 effect: def.effect
             };
@@ -748,8 +758,9 @@ export function createAquariumTab(app) {
                 const max = Number(item.max) || 0;
                 const cost = Number(item.cost) || 0;
                 const gold = Number(item.gold) || 0;
+                const planktonCost = Number(item.plankton) || 0;
                 const maxed = level >= max;
-                const disabled = maxed || pearls < cost || balance < gold;
+                const disabled = maxed || pearls < cost || balance < gold || (Number(aq.plankton) || 0) < planktonCost;
                 return `<button type="button" class="aq-upgrade${maxed ? ' is-max' : ''}"
                     data-aquarium-upgrade="${esc(key)}"
                     title="${esc(item.effect || '')}"
@@ -762,7 +773,7 @@ export function createAquariumTab(app) {
                     <span class="aq-upgrade-effect">${esc(item.effect || '')}</span>
                     <span class="aq-upgrade-current">${esc(upgradeEffectLabel(key, level))}</span>
                     <span class="aq-upgrade-track"><i style="width:${max ? Math.min(100, Math.round(level / max * 100)) : 0}%"></i></span>
-                    <span class="aq-upgrade-price">${maxed ? 'максимум' : `Купить · ${fmt(cost)} 💎 + ${fmt(gold)} 💰`}</span>
+                    <span class="aq-upgrade-price">${maxed ? 'максимум' : `Купить · ${fmt(cost)} 💎 + ${fmt(gold)} 💰${planktonCost > 0 ? ` + ${fmt(planktonCost)} 🦠` : ''}`}</span>
                 </button>`;
             }).join('');
 
@@ -1102,8 +1113,12 @@ export function createAquariumTab(app) {
         if (balance < info.gold) {
             return { ok: false, code: 'no_gold', cost: info.cost, pearls: Number(aq.pearls) || 0, gold: info.gold, balance };
         }
+        if ((Number(aq.plankton) || 0) < (Number(info.plankton) || 0)) {
+            return { ok: false, code: 'no_plankton', cost: info.cost, pearls: Number(aq.pearls) || 0, gold: info.gold, balance, plankton: Number(aq.plankton) || 0 };
+        }
         aq.pearls = (Number(aq.pearls) || 0) - info.cost;
         player.balance = balance - info.gold;
+        aq.plankton = (Number(aq.plankton) || 0) - (Number(info.plankton) || 0);
         aq.upgrades = { ...demoLevels(aq), [key]: info.level + 1 };
         return {
             ok: true,
@@ -1236,6 +1251,10 @@ export function createAquariumTab(app) {
             if (!result.ok) {
                 if (result.code === 'no_pearls') toast(`Нужно ${fmt(result.cost)} жемчуга, а у вас ${fmt(result.pearls)}.`);
                 else if (result.code === 'no_gold') toast(`Нужно ${fmt(result.gold)} золота, а у вас ${fmt(result.balance)}.`);
+                else if (result.code === 'no_plankton') {
+                    const need = (demoUpgradeInfo(channel.aquariumState || {})[key] || {}).plankton || 0;
+                    toast(`Нужно ${fmt(need)} планктона.`);
+                }
                 else if (result.code === 'max_level') toast('Это улучшение уже максимальное.');
                 else toast('Не удалось купить улучшение.');
                 return;
@@ -1259,6 +1278,8 @@ export function createAquariumTab(app) {
                     toast(`Нужно ${fmt(data.cost)} жемчуга, а у вас ${fmt(data.pearls)}.`);
                 } else if (data && data.code === 'no_gold') {
                     toast(`Нужно ${fmt(data.gold)} золота, а у вас ${fmt(data.balance)}.`);
+                } else if (data && data.code === 'no_plankton') {
+                    toast(`Нужно ${fmt(data.plankton || 0)} планктона.`);
                 } else if (data && data.code === 'max_level') {
                     toast('Это улучшение уже максимальное.');
                 } else {

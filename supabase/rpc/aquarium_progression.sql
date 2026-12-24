@@ -32,6 +32,7 @@ create or replace function public.aquarium_aq_stage(p_meals integer)
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     select case
         when coalesce(p_meals, 0) >= 40 then 3
@@ -52,6 +53,7 @@ create or replace function public.aquarium_aq_feed_cost(p_rarity text)
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     select 100 + case lower(coalesce(p_rarity, 'common'))
         when 'uncommon'  then 20
@@ -75,6 +77,7 @@ create or replace function public.aquarium_aq_plankton(p_rarity text)
 returns numeric
 language sql
 immutable
+set search_path = public
 as $$
     select 5 + case lower(coalesce(p_rarity, 'common'))
         when 'uncommon'  then 1
@@ -98,6 +101,7 @@ create or replace function public.aquarium_aq_pearl_rarity(p_rarity text)
 returns numeric
 language sql
 immutable
+set search_path = public
 as $$
     select case lower(coalesce(p_rarity, 'common'))
         when 'uncommon'  then 1.5
@@ -122,6 +126,7 @@ create or replace function public.aquarium_aq_is_trophy(p_meta jsonb)
 returns boolean
 language sql
 immutable
+set search_path = public
 as $$
     select lower(coalesce(p_meta ->> 'rarity', '')) = 'hidden'
         or coalesce(p_meta ->> 'unique', 'false') = 'true';
@@ -140,6 +145,7 @@ create or replace function public.aquarium_aq_fish_type(p_meta jsonb)
 returns text
 language sql
 immutable
+set search_path = public
 as $$
     select case
         when public.aquarium_aq_is_trophy(p_meta) then
@@ -169,6 +175,7 @@ create or replace function public.aquarium_aq_pearl_coef(p_type text)
 returns numeric
 language sql
 immutable
+set search_path = public
 as $$
     select case lower(coalesce(p_type, ''))
         when 'surface'  then 0.8
@@ -211,6 +218,7 @@ returns table (
 )
 language sql
 immutable
+set search_path = public
 as $$
     select 5 * coalesce(p_surface, 0),
            1 + least(0.05 * coalesce(p_eel, 0), 0.25),
@@ -236,6 +244,7 @@ create or replace function public.aquarium_aq_weight_stage(
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     select case
         when s.ratio >= 0.75 then 3
@@ -265,6 +274,7 @@ create or replace function public.aquarium_aq_next(p_meals integer)
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     select greatest(0, case
         when coalesce(p_meals, 0) >= 40 then 0
@@ -287,6 +297,7 @@ create or replace function public.aquarium_aq_total_stage(
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     /* Вес даёт фору: к кормлениям прибавляется нижний порог весовой стадии.
        Подросток по весу стартует с 5, поэтому 5 кормлений дают 10 — взрослую. */
@@ -311,6 +322,7 @@ create or replace function public.aquarium_aq_fish_stage(p_meta jsonb)
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     select public.aquarium_aq_total_stage(
         coalesce((p_meta -> 'aq' ->> 'meals')::integer, 0),
@@ -336,6 +348,7 @@ create or replace function public.aquarium_aq_fish_pearl_units(
 returns numeric
 language sql
 immutable
+set search_path = public
 as $$
     select case
         /* Трофей даёт базу своего типа и не получает тип/стадию;     */
@@ -363,6 +376,7 @@ create or replace function public.aquarium_aq_total_next(
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     select greatest(0, case
         when t.total >= 40 then 0
@@ -391,6 +405,7 @@ create or replace function public.aquarium_aq_level(p_upgrades jsonb, p_key text
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     select greatest(0, coalesce((p_upgrades ->> p_key)::integer, 0));
 $$;
@@ -406,12 +421,14 @@ create or replace function public.aquarium_aq_upgrades(p_levels jsonb)
 returns jsonb
 language plpgsql
 immutable
+set search_path = public
 as $$
 declare
-    v_feeder integer := public.aquarium_aq_level(p_levels, 'feeder');
-    v_filter integer := public.aquarium_aq_level(p_levels, 'filter');
-    v_light  integer := public.aquarium_aq_level(p_levels, 'light');
-    v_pump   integer := public.aquarium_aq_level(p_levels, 'pump');
+    v_feeder   integer := public.aquarium_aq_level(p_levels, 'feeder');
+    v_filter   integer := public.aquarium_aq_level(p_levels, 'filter');
+    v_light    integer := public.aquarium_aq_level(p_levels, 'light');
+    v_pump     integer := public.aquarium_aq_level(p_levels, 'pump');
+    v_exchange integer := public.aquarium_aq_level(p_levels, 'exchange');
 begin
     return jsonb_build_object(
         'feeder', jsonb_build_object(
@@ -445,12 +462,21 @@ begin
             'gold',   round(1500 * power(1.35::numeric, v_pump))::bigint,
             'title',  'Насос',
             'effect', '+1 час оффлайна за уровень'
+        ),
+        'exchange', jsonb_build_object(
+            'level',    v_exchange,
+            'max',      20,
+            'cost',     round(50 * power(1.25::numeric, v_exchange))::bigint,
+            'gold',     round(2500 * power(1.25::numeric, v_exchange))::bigint,
+            'plankton', round(1500 * power(1.25::numeric, v_exchange))::bigint,
+            'title',    'Увеличение лимита обмена',
+            'effect',   '+5 000 💰/день к лимиту обмена'
         )
     );
 end $$;
 
 comment on function public.aquarium_aq_upgrades(jsonb) is
-    'Улучшения аквариума: уровень, максимум, цена следующего уровня в жемчуге и золоте и описание.';
+    'Улучшения аквариума: уровень, максимум, цена следующего уровня в жемчуге, золоте и планктоне и описание. Ключ exchange увеличивает суточный лимит обмена жемчуга на золото.';
 
 -- ---------------------------------------------------------------------------
 -- Состояние аквариума для ответа боту и кабинету: ресурсы, темп и улучшения.
@@ -490,6 +516,7 @@ declare
     v_filter      integer;
     v_light       integer;
     v_pump        integer;
+    v_exchange_level integer;
     v_factor      numeric;
     v_plankton_h  numeric;
     v_pearls_h    numeric;
@@ -563,6 +590,7 @@ begin
     v_filter := public.aquarium_aq_level(v_state.upgrades, 'filter');
     v_light  := public.aquarium_aq_level(v_state.upgrades, 'light');
     v_pump   := public.aquarium_aq_level(v_state.upgrades, 'pump');
+    v_exchange_level := public.aquarium_aq_level(v_state.upgrades, 'exchange');
 
     /* Вклады типов рыб — те же числа, что в демо и документации. */
     v_pearl_units   := coalesce(v_pearl_units, 0);
@@ -594,9 +622,9 @@ begin
         ),
         'exchange', jsonb_build_object(
             'rate', public.aquarium_aq_exchange_rate(),
-            'cap',  public.aquarium_aq_exchange_cap(),
+            'cap',  50000 + 5000 * v_exchange_level,
             'gold', v_exchange,
-            'left', greatest(0, public.aquarium_aq_exchange_cap() - v_exchange)
+            'left', greatest(0, 50000 + 5000 * v_exchange_level - v_exchange)
         ),
         'typeEffects', jsonb_build_object(
             'surface',  v_surface,
@@ -924,6 +952,7 @@ declare
     v_level    integer;
     v_cost     bigint;
     v_gold     bigint;
+    v_plankton bigint;
     v_balance  integer;
     v_upgrades jsonb;
 begin
@@ -953,6 +982,7 @@ begin
 
     v_cost := (v_info ->> 'cost')::bigint;
     v_gold := coalesce((v_info ->> 'gold')::bigint, 0);
+    v_plankton := coalesce((v_info ->> 'plankton')::bigint, 0);
 
     select p.balance into v_balance
       from players p
@@ -984,6 +1014,17 @@ begin
         );
     end if;
 
+    if v_state.plankton < v_plankton then
+        return jsonb_build_object(
+            'ok', false, 'code', 'no_plankton',
+            'plankton', round(v_state.plankton, 2),
+            'cost', v_plankton,
+            'pearls', round(v_state.pearls, 2),
+            'gold', v_gold,
+            'balance', v_balance
+        );
+    end if;
+
     v_upgrades := jsonb_set(
         v_state.upgrades, array[v_key], to_jsonb(v_level + 1), true
     );
@@ -995,6 +1036,7 @@ begin
 
     update aquarium_state
        set pearls = pearls - v_cost,
+           plankton = plankton - v_plankton,
            upgrades = v_upgrades
      where channel_id = p_channel_id
        and user_id = p_user_id;
@@ -1002,6 +1044,7 @@ begin
     return jsonb_build_object(
         'ok', true,
         'pearls', round(v_state.pearls - v_cost, 2),
+        'plankton', round(v_state.plankton - v_plankton, 2),
         'balance', v_balance - v_gold,
         'upgrades', public.aquarium_aq_upgrades(v_upgrades)
     );
@@ -1018,6 +1061,7 @@ create or replace function public.aquarium_aq_slot_max()
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     select 20;
 $$;
@@ -1029,6 +1073,7 @@ create or replace function public.aquarium_aq_slot_cost(p_slots integer)
 returns bigint
 language sql
 immutable
+set search_path = public
 as $$
     select round(
         500 * power(1.15::numeric, greatest(0, coalesce(p_slots, 0)))
@@ -1046,6 +1091,7 @@ create or replace function public.aquarium_aq_exchange_rate()
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     select 10;
 $$;
@@ -1057,6 +1103,7 @@ create or replace function public.aquarium_aq_exchange_cap()
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     select 50000;
 $$;
@@ -1189,6 +1236,8 @@ begin
      where channel_id = p_channel_id
        and user_id = p_user_id
        for update;
+
+    v_cap := 50000 + 5000 * public.aquarium_aq_level(v_state.upgrades, 'exchange');
 
     select p.balance into v_balance
       from players p

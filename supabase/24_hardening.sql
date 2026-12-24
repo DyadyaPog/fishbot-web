@@ -233,28 +233,66 @@ create policy "shop_state: чтение" on public.shop_state
 -- ---------------------------------------------------------------------------
 -- 4. channel_ranking без Twitch ID
 -- ---------------------------------------------------------------------------
--- Представление работает с правами владельца (иначе RLS на players скрыл бы
--- соперников) и до сих пор отдавало user_id каждого игрока канала. Кабинету
--- он не нужен: рейтинг строится по нику, месту и балансу.
+-- Раньше представление работало с правами владельца и отдавало user_id
+-- каждого игрока канала. Кабинету он не нужен: рейтинг строится по нику,
+-- месту и балансу.
+--
+-- Теперь вьюха — security_invoker (Supabase Linter не считает её SECURITY
+-- DEFINER), а строки считает функция channel_ranking_rows: она по-прежнему
+-- работает с правами владельца (иначе RLS на players скрыл бы соперников)
+-- и пускает только в каналы, где у auth.uid() есть игрок.
 drop view if exists public.channel_ranking;
 
-create view public.channel_ranking as
+create or replace function public.channel_ranking_rows()
+returns table (
+    channel_id  bigint,
+    username    text,
+    balance     integer,
+    xp          integer,
+    level       integer,
+    fish_caught integer,
+    place       bigint
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select
+        p.channel_id,
+        p.username,
+        p.balance,
+        p.xp,
+        level_from_xp(p.xp) as level,
+        p.fish_caught,
+        rank() over (partition by p.channel_id order by p.balance desc) as place
+    from public.players p
+    where exists (
+        select 1
+        from public.players me
+        join public.accounts a on a.user_id = me.user_id
+        where me.channel_id = p.channel_id
+          and a.auth_id = (select auth.uid())
+    );
+$$;
+
+comment on function public.channel_ranking_rows() is
+    'Рейтинг каналов по балансу без Twitch ID; строки только по каналам, где у auth.uid() есть игрок.';
+
+revoke all on function public.channel_ranking_rows() from public, anon, authenticated;
+grant execute on function public.channel_ranking_rows() to authenticated;
+
+create view public.channel_ranking
+with (security_invoker = true) as
 select
-    p.channel_id,
-    p.username,
-    p.balance,
-    p.xp,
-    level_from_xp(p.xp) as level,
-    p.fish_caught,
-    rank() over (partition by p.channel_id order by p.balance desc) as place
-from public.players p
-where exists (
-    select 1
-    from public.players me
-    join public.accounts a on a.user_id = me.user_id
-    where me.channel_id = p.channel_id
-      and a.auth_id = (select auth.uid())
-);
+    r.channel_id,
+    r.username,
+    r.balance,
+    r.xp,
+    r.level,
+    r.fish_caught,
+    r.place
+from public.channel_ranking_rows() r;
 
 comment on view public.channel_ranking is
     'Рейтинг канала по балансу без Twitch ID; строки только по каналам, где вошедший играет.';

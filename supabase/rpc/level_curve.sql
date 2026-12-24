@@ -9,6 +9,7 @@ create or replace function level_from_xp(p_xp integer)
 returns integer
 language sql
 immutable
+set search_path = public
 as $$
     select floor(
         ln(greatest(coalesce(p_xp, 0), 0)::double precision / 100.0 + 1.0)
@@ -20,6 +21,7 @@ create or replace function xp_for_level(p_level integer)
 returns integer
 language plpgsql
 immutable
+set search_path = public
 as $$
 declare
     l integer := greatest(1, coalesce(p_level, 1));
