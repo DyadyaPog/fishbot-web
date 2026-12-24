@@ -417,6 +417,18 @@ $$;
 comment on function public.aquarium_aq_level(jsonb, text) is
     'Уровень улучшения из aquarium_state.upgrades; отсутствует — 0.';
 
+create or replace function public.aquarium_aq_lock_hours(p_upgrades jsonb)
+returns integer
+language sql
+immutable
+set search_path = public
+as $$
+    select greatest(0, 12 - public.aquarium_aq_level(p_upgrades, 'lock'));
+$$;
+
+comment on function public.aquarium_aq_lock_hours(jsonb) is
+    'Часы блокировки рыбы после добавления в аквариум с учётом улучшения lock.';
+
 -- ---------------------------------------------------------------------------
 -- Все улучшения с ценой следующего уровня. Одно место с балансом:
 -- цена в жемчуге и золоте = base * growth^level, максимум уровня и описание.
@@ -433,6 +445,7 @@ declare
     v_light    integer := public.aquarium_aq_level(p_levels, 'light');
     v_pump     integer := public.aquarium_aq_level(p_levels, 'pump');
     v_exchange integer := public.aquarium_aq_level(p_levels, 'exchange');
+    v_lock     integer := public.aquarium_aq_level(p_levels, 'lock');
 begin
     return jsonb_build_object(
         'feeder', jsonb_build_object(
@@ -475,6 +488,14 @@ begin
             'plankton', round(1500 * power(1.25::numeric, v_exchange))::bigint,
             'title',    'Увеличение лимита обмена',
             'effect',   '+5 000 💰/день к лимиту обмена'
+        ),
+        'lock', jsonb_build_object(
+            'level', v_lock,
+            'max',   12,
+            'cost',  round(150 * power(1.5::numeric, v_lock))::bigint,
+            'gold',  round(1500 * power(1.5::numeric, v_lock))::bigint,
+            'title', 'Снятие блокировки',
+            'effect', '-1 час блокировки за уровень'
         )
     );
 end $$;
@@ -1692,6 +1713,7 @@ declare
     v_limit     integer;
     v_slots     integer;
     v_display   text;
+    v_upgrades  jsonb;
 begin
     if auth.uid() is null then
         raise exception 'нужен вход через Twitch' using errcode = '42501';
@@ -1723,7 +1745,12 @@ begin
       from items it
      where it.id = v_row.item_id;
 
-    if v_row.added_at + interval '12 hours' > now() then
+    select upgrades into v_upgrades
+      from aquarium_state
+     where channel_id = p_channel_id
+       and user_id = v_user;
+
+    if v_row.added_at + (public.aquarium_aq_lock_hours(v_upgrades) * interval '1 hour') > now() then
         return jsonb_build_object(
             'ok',      false,
             'code',    'locked',

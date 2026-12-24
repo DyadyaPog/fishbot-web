@@ -3734,6 +3734,8 @@ body:has(#aquarium.active) #setup-notice { display: none; }
     margin-top: 0.35rem;
     padding-top: 0.5rem;
     border-top: 1px solid var(--glass-border);
+    max-height: 240px;
+    overflow-y: auto;
 }
 
 .aq-bonuses summary::before {
@@ -3793,4 +3795,69 @@ body:has(#aquarium.active) #setup-notice { display: none; }
 
 .aq-bonus-table tbody tr:last-child td {
     border-bottom: none;
+}
+
+.aq-bonus-section td {
+    padding-top: 0.45rem;
+    color: var(--text-accent);
+    font-weight: 700;
+    border-bottom: 1px solid var(--glass-border);
+}
+
+.aq-tabs {
+    display: flex;
+    gap: 0.25rem;
+    margin-bottom: 0.5rem;
+    border-bottom: 1px solid var(--glass-border);
+    padding-bottom: 0.25rem;
+}
+
+.aq-tab {
+    border: 1px solid transparent;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    border-radius: 8px 8px 0 0;
+    padding: 0.25rem 0.7rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.aq-tab.is-active {
+    color: var(--text-accent);
+    border-bottom-color: var(--text-accent);
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.aq-tab-panel[hidden] {
+    display: none;
+}
+
+.aq-tab-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
+.aq-tab-panel[data-aq-tab-panel="upgrades"] .aq-endgame {
+    margin-top: auto;
+}
+
+.aq-tab-panel[data-aq-tab-panel="bonuses"] {
+    overflow-y: auto;
+}
+
+.aq-tabs {
+    flex-wrap: wrap;
+}
+
+.aq-tab-panel[data-aq-tab-panel="bonuses"] {
+    overflow-x: auto;
+    overflow-y: auto;
+}
+
+.aq-bonus-table {
+    min-width: 100%;
+    table-layout: auto;
 }

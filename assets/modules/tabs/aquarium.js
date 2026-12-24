@@ -40,6 +40,7 @@ export function createAquariumTab(app) {
     const SLOT_MAX = 20;
     const EXCHANGE_RATE = 10;
     const EXCHANGE_CAP = 50000;
+    let aquariumTab = 'upgrades';
 
     function slotCostFor(owned) {
         const slots = Math.max(0, Math.floor(Number(owned) || 0));
@@ -165,13 +166,14 @@ export function createAquariumTab(app) {
 
     /* Улучшения для демо-режима. В настоящем кабинете цену и максимум
        присылает база в ответе aquarium_cabinet_status. */
-    const UPGRADE_ORDER = ['feeder', 'filter', 'light', 'pump', 'exchange'];
+    const UPGRADE_ORDER = ['feeder', 'filter', 'light', 'pump', 'exchange', 'lock'];
     const UPGRADE_DEFS = {
         feeder: { title: 'Кормушка', base: 50, gold: 500, growth: 1.35, max: 10, effect: '+25% планктона за уровень' },
         filter: { title: 'Фильтр', base: 75, gold: 750, growth: 1.35, max: 10, effect: 'Сытость падает на 8% медленнее за уровень' },
         light: { title: 'Свет', base: 100, gold: 1000, growth: 1.35, max: 10, effect: '+20% жемчуга за уровень' },
         pump: { title: 'Насос', base: 150, gold: 1500, growth: 1.35, max: 10, effect: '+1 час оффлайна за уровень' },
-        exchange: { title: 'Увеличение лимита обмена', base: 50, gold: 2500, plankton: 1500, growth: 1.25, max: 20, effect: '+5 000 💰/день к лимиту обмена' }
+        exchange: { title: 'Увеличение лимита обмена', base: 50, gold: 2500, plankton: 1500, growth: 1.25, max: 20, effect: '+5 000 💰/день к лимиту обмена' },
+        lock: { title: 'Снятие блокировки', base: 150, gold: 1500, growth: 1.5, max: 12, effect: '-1 час блокировки за уровень' }
     };
 
     /* Короткая подпись «что даёт» — одна на демо и на данные из базы. */
@@ -180,7 +182,8 @@ export function createAquariumTab(app) {
         filter: 'медленнее падает сытость',
         light: 'больше жемчуга',
         pump: 'дольше оффлайн-прогресс',
-        exchange: 'выше суточный лимит обмена'
+        exchange: 'выше суточный лимит обмена',
+        lock: 'короче блокировка после переноса'
     };
 
     /* Стадия по весу: доля веса внутри диапазона вида. Четверти диапазона:
@@ -236,6 +239,8 @@ export function createAquariumTab(app) {
                 return `Сейчас: ${Math.min(24, 4 + level)} ч оффлайна`;
             case 'exchange':
                 return `Сейчас: ${50000 + 5000 * level} 💰/день`;
+            case 'lock':
+                return `Сейчас: ${Math.max(0, 12 - level)} ч блокировки`;
             default:
                 return '';
         }
@@ -509,12 +514,14 @@ export function createAquariumTab(app) {
             && Number(channel.aquariumState.plankton) >= feedCost;
         const aquariumFull = source === 'bag'
             && (channel && Array.isArray(channel.aquarium) ? channel.aquarium.length : 0) >= aquariumLimitOf(channel);
+        const lockLevel = Number((upgradeInfo(channel && channel.aquariumState).lock || {}).level) || 0;
+        const lockHours = Math.max(0, 12 - lockLevel);
         const lockedUntil = fish.locked && fish.addedAt
-            ? new Date(new Date(fish.addedAt).getTime() + 12 * 60 * 60 * 1000).toISOString()
+            ? new Date(new Date(fish.addedAt).getTime() + lockHours * 60 * 60 * 1000).toISOString()
             : null;
         const lockedText = lockedUntil
             ? `Заблокирована до ${formatDateTime(lockedUntil)}`
-            : 'Заблокирована на 12 часов после добавления в аквариум';
+            : `Заблокирована на ${lockHours} часов после добавления в аквариум`;
 
         const phases = STAGE_NAMES.map((name, index) => {
             const limit = STAGE_LIMITS[index];
@@ -806,11 +813,16 @@ export function createAquariumTab(app) {
 
             panel.hidden = false;
             panel.innerHTML = `
+                <div class="aq-tabs">
+                    <button type="button" class="aq-tab ${aquariumTab === 'upgrades' ? 'is-active' : ''}" data-aq-tab="upgrades">Улучшения</button>
+                    <button type="button" class="aq-tab ${aquariumTab === 'bonuses' ? 'is-active' : ''}" data-aq-tab="bonuses">Бонусы</button>
+                </div>
                 <div class="aq-status-pill">
                     <span title="Сколько рыб уже дают жемчуг">👥 Взрослых ${adults}/${fishRows.length}</span>
                     <span title="Сколько часов оффлайна покрывает аквариум: база, насос, донные и глубинные рыбы\n${offlineParts.length ? offlineParts.join(' · ') : 'база 4 ч'}">🌙 Оффлайн ${offlineHours} ч</span>
                     <button type="button" class="aq-refresh-btn" data-action="refresh-all" title="Обновить данные">↻</button>
                 </div>
+                <div class="aq-tab-panel" data-aq-tab-panel="upgrades" ${aquariumTab === 'upgrades' ? '' : 'hidden'}>
                 <div class="aq-panel-head">
                     <div class="panel-title"><span class="panel-icon">🛠️</span> Улучшения</div>
                     <span class="aq-group-caption">покупаются за жемчуг и золото</span>
@@ -845,16 +857,20 @@ export function createAquariumTab(app) {
                         </div>
                     </div>
                 </div>
-                <details class="aq-bonuses">
-                    <summary>📊 Бонусы аквариума</summary>
+                </div>
+                <div class="aq-tab-panel" data-aq-tab-panel="bonuses" ${aquariumTab === 'bonuses' ? '' : 'hidden'}>
                     <table class="aq-bonus-table">
                         <thead><tr><th>Бонус</th><th>Значение</th><th>Откуда</th></tr></thead>
                         <tbody>
+                            <tr class="aq-bonus-section"><td colspan="3">База</td></tr>
                             <tr><td>Планктон/ч (база редкости)</td><td>${fmt(basePlankton)}</td><td>${planktonBaseSource}</td></tr>
                             <tr><td>Собиратели</td><td>+${fmt(flatPlankton)} 🦠/ч</td><td>собиратель: +5 🦠/ч за рыбу × ${counts.surface}</td></tr>
+                            <tr class="aq-bonus-section"><td colspan="3">Бонусы (умножаются, а не складываются)</td></tr>
                             <tr><td>Прирост к базе редкости</td><td>+${planktonPct}%</td><td>${planktonParts.length ? planktonParts.join(', ') : 'база'}</td></tr>
                             <tr><td>Итого планктон/ч</td><td>${fmt(actualPlankton)}</td><td>база + собиратели + бонусы</td></tr>
+                            <tr class="aq-bonus-section"><td colspan="3">База</td></tr>
                             <tr><td>Жемчуг/ч (база)</td><td>${rate(stats.pearlUnits)}</td><td>${pearlBaseSource}</td></tr>
+                            <tr class="aq-bonus-section"><td colspan="3">Бонусы (умножаются, а не складываются)</td></tr>
                             <tr><td>Бонус жемчуга</td><td>+${pearlsPct}%</td><td>${pearlParts.length ? pearlParts.join(', ') : 'база'}</td></tr>
                             <tr><td>Сытость/ч</td><td>−${satietyDrain.toFixed(1)}%</td><td>${satietyParts.length ? satietyParts.join(', ') : 'база'}</td></tr>
                             <tr><td>Оффлайн</td><td>${offlineHours} ч</td><td>${offlineParts.length ? offlineParts.join(', ') : 'база 4 ч'}</td></tr>
@@ -862,8 +878,20 @@ export function createAquariumTab(app) {
                             <tr><td>Хранители-трофеи</td><td>${stats.ambushTrophyCount || 0}</td><td>множитель ×${stats.ambushMult.toFixed(2)}</td></tr>
                         </tbody>
                     </table>
-                </details>
+                </div>
             `;
+
+            panel.querySelectorAll('[data-aq-tab]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    aquariumTab = btn.dataset.aqTab;
+                    panel.querySelectorAll('[data-aq-tab]').forEach((item) => {
+                        item.classList.toggle('is-active', item.dataset.aqTab === aquariumTab);
+                    });
+                    panel.querySelectorAll('[data-aq-tab-panel]').forEach((item) => {
+                        item.hidden = item.dataset.aqTabPanel !== aquariumTab;
+                    });
+                });
+            });
         }
     }
 
@@ -1557,7 +1585,7 @@ export function createAquariumTab(app) {
                 if (data && data.code === 'no_space') {
                     toast(`В инвентаре нет места (лимит ${data.limit || ''}).`);
                 } else if (data && data.code === 'locked') {
-                    toast('Рыба заблокирована на 12 часов после добавления в аквариум.');
+                    toast('Рыба заблокирована после добавления в аквариум (до 12 часов, зависит от улучшения).');
                 } else {
                     toast('Эту рыбу не удалось вернуть в инвентарь.');
                 }

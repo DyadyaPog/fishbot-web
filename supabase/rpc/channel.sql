@@ -92,13 +92,14 @@ as $$
                 'caughtAt',   a.created_at,
                 'addedAt',    a.added_at,
                 'locked',     a.added_at is not null
-                                  and a.added_at + interval '12 hours' > now()
+                                  and a.added_at + (coalesce(public.aquarium_aq_lock_hours(ast.upgrades), 12) * interval '1 hour') > now()
             )
             order by a.id
         ), '[]'::jsonb
     )
     from aquarium a
     join items it on it.id = a.item_id
+    left join aquarium_state ast on ast.channel_id = a.channel_id and ast.user_id = a.user_id
     where a.channel_id = p_channel_id
       and a.user_id = p_user_id;
 $$;
