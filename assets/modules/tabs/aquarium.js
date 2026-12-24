@@ -676,6 +676,14 @@ export function createAquariumTab(app) {
         const pumpLevel = Number(info.pump && info.pump.level) || 0;
         const basePlankton = planktonBaseFor(fishRows);
         const flatPlankton = stats.planktonFlat;
+        const rarityCounts = {};
+        fishRows.forEach((row) => {
+            const rarity = String(row.rarity || 'common').toLowerCase();
+            rarityCounts[rarity] = (rarityCounts[rarity] || 0) + 1;
+        });
+        const planktonBaseSource = Object.entries(rarityCounts)
+            .map(([rarity, count]) => `${RARITY_LABELS[rarity] || rarity} ${count}×${planktonForFish(rarity)}`)
+            .join(', ') || 'редкость рыб';
         const actualPlankton = Math.max(0,
             (basePlankton * (1 + 0.25 * feederLevel) + flatPlankton) * stats.eelMult
         ) * stats.jellyMult;
@@ -693,10 +701,10 @@ export function createAquariumTab(app) {
         const productionPct = Math.round((0.25 + 0.75 * satiety / 100) * 100);
         const offlineHours = Math.min(24, 4 + pumpLevel + stats.offlineBonus);
         const planktonParts = [];
-        if (feederLevel) planktonParts.push(`кормушка +${feederLevel * 25}%`);
-        if (counts.surface) planktonParts.push(`собиратели +${stats.planktonFlat} 🦠/ч`);
-        if (counts.eel) planktonParts.push(`энергетики +${Math.min(TYPE_RULES.eel.planktonCapPct, counts.eel * TYPE_RULES.eel.planktonPct)}% к планктону`);
-        if (counts.jelly) planktonParts.push(`экзоты +${counts.jelly * TYPE_RULES.jelly.planktonPct}% к планктону`);
+        if (feederLevel) planktonParts.push(`кормушка +${feederLevel * 25}% к планктону от редкости рыб`);
+        if (counts.surface) planktonParts.push(`собиратели +${stats.planktonFlat} 🦠/ч (добавляются к базе)`);
+        if (counts.eel) planktonParts.push(`энергетики +${Math.min(TYPE_RULES.eel.planktonCapPct, counts.eel * TYPE_RULES.eel.planktonPct)}% к планктону (после кормушки)`);
+        if (counts.jelly) planktonParts.push(`экзоты +${counts.jelly * TYPE_RULES.jelly.planktonPct}% к планктону (после кормушки)`);
         const planktonBonusParts = planktonParts.filter((item) => !item.startsWith('собиратели'));
         const pearlParts = [];
         const pearlBaseParts = [];
@@ -838,7 +846,7 @@ export function createAquariumTab(app) {
                     <table class="aq-bonus-table">
                         <thead><tr><th>Бонус</th><th>Значение</th><th>Откуда</th></tr></thead>
                         <tbody>
-                            <tr><td>Планктон/ч (база редкости)</td><td>${fmt(basePlankton)}</td><td>редкость рыб</td></tr>
+                            <tr><td>Планктон/ч (база редкости)</td><td>${fmt(basePlankton)}</td><td>${planktonBaseSource}</td></tr>
                             <tr><td>Собиратели</td><td>+${fmt(flatPlankton)} 🦠/ч</td><td>собиратель: +5 🦠/ч за рыбу × ${counts.surface}</td></tr>
                             <tr><td>Прирост к базе редкости</td><td>+${planktonPct}%</td><td>${planktonParts.length ? planktonParts.join(', ') : 'база'}</td></tr>
                             <tr><td>Итого планктон/ч</td><td>${fmt(actualPlankton)}</td><td>база + собиратели + бонусы</td></tr>
