@@ -16,7 +16,7 @@ export const TYPE_RULES = {
     midwater: { role: 'Труженик',   pearl: 1,   feedDiscountPct: 10 },
     bottom:   { role: 'Фильтратор', pearl: 1.2, offlinePer: 3 },
     predator: { role: 'Охотник',    pearl: 0.9, satietySavePct: 15 },
-    ambush:   { role: 'Хранитель',  pearl: 1.3, speciesPct: 1, speciesCapPct: 20 },
+    ambush:   { role: 'Хранитель',  pearl: 0.5, speciesPct: 0.5, speciesCapPct: 20 },
     eel:      { role: 'Энергетик',  pearl: 1,   planktonPct: 5, planktonCapPct: 25 },
     drift:    { role: 'Глубинный',  pearl: 1.1, offlinePer: 2 },
     jelly:    { role: 'Экзот',      pearl: 1.2, planktonPct: 10 },
@@ -112,17 +112,22 @@ export function typeEffectLabel(type) {
 }
 
 /* Общие множители от типов: те же формулы, что в SQL aquarium_aq_type_mods. */
-export function typeMods(counts, species) {
+export function typeMods(counts, species, ambushTrophyCount = 0) {
     const eel = TYPE_RULES.eel;
     const jelly = TYPE_RULES.jelly;
     const ambush = TYPE_RULES.ambush;
+    const trophyKeepers = Math.max(0, Math.floor(Number(ambushTrophyCount) || 0));
+    const decaySum = trophyKeepers > 0
+        ? (1 - Math.pow(0.75, trophyKeepers)) / 0.25
+        : 0;
+    const speciesBonus = trophyKeepers > 0
+        ? ambush.speciesPct / 100 * Math.min(ambush.speciesCapPct, species || 0) * decaySum
+        : 0;
     return {
         planktonFlat: TYPE_RULES.surface.planktonFlat * (counts.surface || 0),
         eelMult: 1 + Math.min(eel.planktonPct / 100 * (counts.eel || 0), eel.planktonCapPct / 100),
         jellyMult: 1 + jelly.planktonPct / 100 * (counts.jelly || 0),
-        ambushMult: (counts.ambush || 0) > 0
-            ? 1 + Math.min(ambush.speciesPct / 100 * (species || 0), ambush.speciesCapPct / 100)
-            : 1,
+        ambushMult: 1 + speciesBonus,
         offlineBonus: Math.floor((counts.bottom || 0) / TYPE_RULES.bottom.offlinePer)
             + Math.floor((counts.drift || 0) / TYPE_RULES.drift.offlinePer)
     };

@@ -138,12 +138,17 @@ export function createAquariumTab(app) {
         const species = new Set((fish || [])
             .map((row) => row && (row.itemId || row.item_id))
             .filter(Boolean)).size;
+        const ambushTrophyCount = (fish || []).filter((row) =>
+            fishTypeOf(row) === 'ambush'
+            && stageOf(row.aq && row.aq.meals, weightStageOf(row)) >= 3
+        ).length;
         return {
             counts,
             adults: adults.length,
             species,
             pearlUnits,
-            ...typeMods(counts, species)
+            ambushTrophyCount,
+            ...typeMods(counts, species, ambushTrophyCount)
         };
     }
 
@@ -692,23 +697,26 @@ export function createAquariumTab(app) {
         if (counts.surface) planktonParts.push(`собиратели +${stats.planktonFlat} 🦠/ч`);
         if (counts.eel) planktonParts.push(`энергетики +${Math.min(TYPE_RULES.eel.planktonCapPct, counts.eel * TYPE_RULES.eel.planktonPct)}% к планктону`);
         if (counts.jelly) planktonParts.push(`экзоты +${counts.jelly * TYPE_RULES.jelly.planktonPct}% к планктону`);
+        const planktonBonusParts = planktonParts.filter((item) => !item.startsWith('собиратели'));
         const pearlParts = [];
-        if (lightLevel) pearlParts.push(`свет +${lightLevel * 20}% к жемчугу`);
+        const pearlBaseParts = [];
+        if (lightLevel) pearlParts.push(`свет: +${lightLevel * 20}% к жемчугу`);
         const shownPearlBases = new Set();
         TYPE_KEYS.forEach((key) => {
             const rule = TYPE_RULES[key];
             if (!counts[key]) return;
             if (rule.pearlBase != null) {
-                const label = `${rule.role} ${rule.pearlBase} 💎/ч`;
+                const label = `${rule.role} ${rule.pearlBase} 💎/ч ×${counts[key]}`;
                 if (shownPearlBases.has(label)) return;
                 shownPearlBases.add(label);
-                pearlParts.push(label);
-            } else if (rule.pearl !== 1) pearlParts.push(`${rule.role} ×${rule.pearl} к жемчугу`);
+                pearlBaseParts.push(label);
+            } else if (rule.pearl !== 1) pearlBaseParts.push(`${rule.role}: ×${rule.pearl} к жемчугу за рыбу ×${counts[key]}`);
         });
-        if (counts.ambush) pearlParts.push(`хранители +${Math.min(TYPE_RULES.ambush.speciesCapPct, stats.species * TYPE_RULES.ambush.speciesPct)}% за виды`);
+        if (counts.ambush) pearlParts.push(`хранители: +${Math.round((stats.ambushMult - 1) * 100)}% за виды`);
+        const pearlBaseSource = pearlBaseParts.length ? pearlBaseParts.join(', ') : 'редкость, тип, трофей, стадия';
         const satietyParts = [];
         if (filterLevel) satietyParts.push(`фильтр −${filterLevel * 8}% к расходу сытости`);
-        if (counts.predator) satietyParts.push(`охотники −${TYPE_RULES.predator.satietySavePct}% на рыбу`);
+        if (counts.predator) satietyParts.push(`охотники: расход сытости −${TYPE_RULES.predator.satietySavePct}% на каждого`);
         /* Расход сытости в час: та же формула, что в demoSettle и в SQL. */
         const satietyDrain = (1.5
             + 0.3 * (fishRows.length - counts.predator)
@@ -719,8 +727,8 @@ export function createAquariumTab(app) {
             + (filterLevel ? `; фильтр −${filterLevel * 8}%` : '');
         const offlineParts = [];
         if (pumpLevel) offlineParts.push(`насос +${pumpLevel} ч`);
-        if (counts.bottom) offlineParts.push(`дно +${Math.floor(counts.bottom / TYPE_RULES.bottom.offlinePer)} ч`);
-        if (counts.drift) offlineParts.push(`глубина +${Math.floor(counts.drift / TYPE_RULES.drift.offlinePer)} ч`);
+        if (counts.bottom && Math.floor(counts.bottom / TYPE_RULES.bottom.offlinePer) > 0) offlineParts.push(`донные +${Math.floor(counts.bottom / TYPE_RULES.bottom.offlinePer)} ч (по 1 за 3)`);
+        if (counts.drift && Math.floor(counts.drift / TYPE_RULES.drift.offlinePer) > 0) offlineParts.push(`глубинные +${Math.floor(counts.drift / TYPE_RULES.drift.offlinePer)} ч (по 1 за 2)`);
         const signed = (value) => `${value > 0 ? '+' : ''}${value}%`;
 
         if (status) {
@@ -825,7 +833,24 @@ export function createAquariumTab(app) {
                         </div>
                     </div>
                 </div>
-                <div class="aq-hint">Кормление растит рыбу. Жемчуг дают взрослые рыбы, золото — продажи. Места и обмен — стоки жемчуга после улучшений.</div>
+                <details class="aq-bonuses">
+                    <summary>📊 Бонусы аквариума</summary>
+                    <table class="aq-bonus-table">
+                        <thead><tr><th>Бонус</th><th>Значение</th><th>Откуда</th></tr></thead>
+                        <tbody>
+                            <tr><td>Планктон/ч (база редкости)</td><td>${fmt(basePlankton)}</td><td>редкость рыб</td></tr>
+                            <tr><td>Собиратели</td><td>+${fmt(flatPlankton)} 🦠/ч</td><td>собиратель: +5 🦠/ч за рыбу × ${counts.surface}</td></tr>
+                            <tr><td>Прирост к базе редкости</td><td>+${planktonPct}%</td><td>${planktonParts.length ? planktonParts.join(', ') : 'база'}</td></tr>
+                            <tr><td>Итого планктон/ч</td><td>${fmt(actualPlankton)}</td><td>база + собиратели + бонусы</td></tr>
+                            <tr><td>Жемчуг/ч (база)</td><td>${rate(stats.pearlUnits)}</td><td>${pearlBaseSource}</td></tr>
+                            <tr><td>Бонус жемчуга</td><td>+${pearlsPct}%</td><td>${pearlParts.length ? pearlParts.join(', ') : 'база'}</td></tr>
+                            <tr><td>Сытость/ч</td><td>−${satietyDrain.toFixed(1)}%</td><td>${satietyParts.length ? satietyParts.join(', ') : 'база'}</td></tr>
+                            <tr><td>Оффлайн</td><td>${offlineHours} ч</td><td>${offlineParts.length ? offlineParts.join(', ') : 'база 4 ч'}</td></tr>
+                            <tr><td>Виды для хранителей</td><td>${stats.species}</td><td>лимит 20 на хранителя</td></tr>
+                            <tr><td>Хранители-трофеи</td><td>${stats.ambushTrophyCount || 0}</td><td>множитель ×${stats.ambushMult.toFixed(2)}</td></tr>
+                        </tbody>
+                    </table>
+                </details>
             `;
         }
     }

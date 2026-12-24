@@ -168,7 +168,7 @@ comment on function public.aquarium_aq_fish_type(jsonb) is
 -- ---------------------------------------------------------------------------
 
 -- ---------------------------------------------------------------------------
--- Вклад типа в жемчуг: surface ×0.8, bottom ×1.2, predator ×0.9, ambush ×1.3,
+-- Вклад типа в жемчуг: surface ×0.8, bottom ×1.2, predator ×0.9, ambush ×0.5,
 -- drift ×1.1, jelly ×1.2, midwater и eel ×1.0.
 -- ---------------------------------------------------------------------------
 create or replace function public.aquarium_aq_pearl_coef(p_type text)
@@ -181,7 +181,7 @@ as $$
         when 'surface'  then 0.8
         when 'bottom'   then 1.2
         when 'predator' then 0.9
-        when 'ambush'   then 1.3
+        when 'ambush'   then 0.5
         when 'drift'    then 1.1
         when 'jelly'    then 1.2
         else 1.0
@@ -189,7 +189,7 @@ as $$
 $$;
 
 comment on function public.aquarium_aq_pearl_coef(text) is
-    'Множитель жемчуга от типа рыбы: surface 0.8, bottom 1.2, predator 0.9, ambush 1.3, drift 1.1, jelly 1.2, остальные 1.0.';
+    'Множитель жемчуга от типа рыбы: surface 0.8, bottom 1.2, predator 0.9, ambush 0.5, drift 1.1, jelly 1.2, остальные 1.0.';
 
 -- ---------------------------------------------------------------------------
 -- Все остальные вклады типов — в одном месте: планктон от surface, множители
@@ -199,15 +199,18 @@ comment on function public.aquarium_aq_pearl_coef(text) is
 -- ---------------------------------------------------------------------------
 drop function if exists public.aquarium_aq_type_mods(
     integer, integer, integer, integer, integer, integer, integer);
+drop function if exists public.aquarium_aq_type_mods(
+    integer, integer, integer, integer, integer, integer, integer, integer);
 
 create or replace function public.aquarium_aq_type_mods(
-    p_surface integer,
-    p_eel     integer,
-    p_jelly   integer,
-    p_ambush  integer,
-    p_species integer,
-    p_bottom  integer,
-    p_drift   integer
+    p_surface        integer,
+    p_eel            integer,
+    p_jelly          integer,
+    p_ambush         integer,
+    p_ambush_trophy  integer,
+    p_species        integer,
+    p_bottom         integer,
+    p_drift          integer
 )
 returns table (
     plankton_flat integer,
@@ -223,13 +226,14 @@ as $$
     select 5 * coalesce(p_surface, 0),
            1 + least(0.05 * coalesce(p_eel, 0), 0.25),
            1 + 0.10 * coalesce(p_jelly, 0),
-           case when coalesce(p_ambush, 0) > 0
-                then 1 + least(0.01 * coalesce(p_species, 0), 0.20)
+           case when coalesce(p_ambush_trophy, 0) > 0
+                then 1 + 0.005 * least(20, coalesce(p_species, 0))
+                     * (1 - power(0.75::numeric, coalesce(p_ambush_trophy, 0))) / 0.25
                 else 1 end,
            coalesce(p_bottom, 0) / 3 + coalesce(p_drift, 0) / 2;
 $$;
 
-comment on function public.aquarium_aq_type_mods(integer, integer, integer, integer, integer, integer, integer) is
+comment on function public.aquarium_aq_type_mods(integer, integer, integer, integer, integer, integer, integer, integer) is
     'Вклады типов: планктон от собирателей, множители eel/jelly/ambush, часы оффлайна от дна и глубины.';
 
 -- ---------------------------------------------------------------------------
@@ -502,6 +506,7 @@ declare
     v_bottom      integer := 0;
     v_predator    integer := 0;
     v_ambush      integer := 0;
+    v_ambush_trophy integer := 0;
     v_eel         integer := 0;
     v_drift       integer := 0;
     v_jelly       integer := 0;
@@ -556,13 +561,14 @@ begin
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'bottom'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'predator'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'ambush'),
+           count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'ambush' and public.aquarium_aq_fish_stage(a.meta) >= 3),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'eel'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'drift'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'jelly'),
            count(distinct a.item_id)::integer
       into v_fish_count, v_adults, v_plankton, v_pearl_units,
            v_surface, v_midwater, v_bottom, v_predator,
-           v_ambush, v_eel, v_drift, v_jelly, v_species
+           v_ambush, v_ambush_trophy, v_eel, v_drift, v_jelly, v_species
       from aquarium a
       left join items it on it.id = a.item_id
      where a.channel_id = p_channel_id
@@ -597,7 +603,7 @@ begin
     select m.plankton_flat, m.eel_mult, m.jelly_mult, m.ambush_mult, m.offline_bonus
       into v_flat_plankton, v_eel_mult, v_jelly_mult, v_ambush_mult, v_offline_bonus
       from public.aquarium_aq_type_mods(
-               v_surface, v_eel, v_jelly, v_ambush, v_species, v_bottom, v_drift) m;
+               v_surface, v_eel, v_jelly, v_ambush, v_ambush_trophy, v_species, v_bottom, v_drift) m;
 
     v_cap_hours     := least(24, 4 + v_pump + v_offline_bonus);
 
@@ -682,6 +688,7 @@ declare
     v_bottom      integer := 0;
     v_predator    integer := 0;
     v_ambush      integer := 0;
+    v_ambush_trophy integer := 0;
     v_eel         integer := 0;
     v_drift       integer := 0;
     v_jelly       integer := 0;
@@ -724,6 +731,7 @@ begin
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'bottom'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'predator'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'ambush'),
+           count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'ambush' and public.aquarium_aq_fish_stage(a.meta) >= 3),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'eel'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'drift'),
            count(*) filter (where public.aquarium_aq_fish_type(a.meta) = 'jelly'),
@@ -731,7 +739,7 @@ begin
            count(distinct a.item_id)::integer
       into v_fish_count, v_adults, v_plankton, v_pearl_units,
            v_surface, v_midwater, v_bottom, v_predator,
-           v_ambush, v_eel, v_drift, v_jelly, v_trophy, v_species
+           v_ambush, v_ambush_trophy, v_eel, v_drift, v_jelly, v_trophy, v_species
       from aquarium a
       left join items it on it.id = a.item_id
      where a.channel_id = p_channel_id
@@ -747,7 +755,7 @@ begin
     select m.plankton_flat, m.eel_mult, m.jelly_mult, m.ambush_mult, m.offline_bonus
       into v_flat_plankton, v_eel_mult, v_jelly_mult, v_ambush_mult, v_offline_bonus
       from public.aquarium_aq_type_mods(
-               v_surface, v_eel, v_jelly, v_ambush, v_species, v_bottom, v_drift) m;
+               v_surface, v_eel, v_jelly, v_ambush, v_ambush_trophy, v_species, v_bottom, v_drift) m;
 
     v_cap_hours := least(24, 4 + v_pump + v_offline_bonus);
     v_elapsed := least(

@@ -3724,3 +3724,68 @@ body:has(#aquarium.active) #setup-notice { display: none; }
     .aq-fish-facts,
     .aq-fish-aquarium .aq-fish-facts { min-height: 0; }
 }
+
+.aq-bonuses {
+    margin-top: 0.35rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--glass-border);
+}
+
+.aq-bonuses summary::before {
+    content: '▸ ';
+    display: inline-block;
+    transition: transform 0.15s ease;
+}
+
+.aq-bonuses summary::after {
+    content: ' — нажмите, чтобы открыть';
+    font-weight: 400;
+    opacity: 0.75;
+}
+
+.aq-bonuses[open] summary::after {
+    content: ' — нажмите, чтобы закрыть';
+}
+
+.aq-bonuses[open] summary::before {
+    transform: rotate(90deg);
+}
+
+.aq-bonuses summary {
+    cursor: pointer;
+    color: var(--text-accent);
+    font-weight: 700;
+    font-size: 0.82rem;
+    list-style: none;
+}
+
+.aq-bonuses summary::-webkit-details-marker {
+    display: none;
+}
+
+.aq-bonuses[open] summary {
+    margin-bottom: 0.35rem;
+}
+
+.aq-bonus-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.72rem;
+}
+
+.aq-bonus-table th,
+.aq-bonus-table td {
+    padding: 0.25rem 0.35rem;
+    border-bottom: 1px solid var(--glass-border);
+    text-align: left;
+    vertical-align: top;
+}
+
+.aq-bonus-table th {
+    color: var(--text-accent);
+    font-weight: 700;
+}
+
+.aq-bonus-table tbody tr:last-child td {
+    border-bottom: none;
+}
