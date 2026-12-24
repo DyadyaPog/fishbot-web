@@ -825,7 +825,7 @@ export function createAquariumTab(app) {
                 <div class="aq-tab-panel" data-aq-tab-panel="upgrades" ${aquariumTab === 'upgrades' ? '' : 'hidden'}>
                 <div class="aq-panel-head">
                     <div class="panel-title"><span class="panel-icon">🛠️</span> Улучшения</div>
-                    <span class="aq-group-caption">покупаются за жемчуг и золото</span>
+                    <span class="aq-group-caption">покупаются за жемчуг, золото и планктон</span>
                 </div>
                 <div class="aq-upgrades">${upgrades}</div>
                 <div class="aq-divider" role="separator" aria-label="Стоки жемчуга"></div>

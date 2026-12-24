@@ -3818,8 +3818,9 @@ body:has(#aquarium.active) #setup-notice { display: none; }
     background: transparent;
     color: var(--text-muted);
     border-radius: 8px 8px 0 0;
-    padding: 0.25rem 0.7rem;
-    font-size: 0.8rem;
+    padding: 0.4rem 1rem;
+    font-size: 0.95rem;
+    font-weight: 600;
     cursor: pointer;
 }
 
@@ -3860,4 +3861,9 @@ body:has(#aquarium.active) #setup-notice { display: none; }
 .aq-bonus-table {
     min-width: 100%;
     table-layout: auto;
+}
+
+.aquarium-upgrades-panel {
+    padding: 0.425rem 0.5rem;
+    gap: 0.225rem;
 }
