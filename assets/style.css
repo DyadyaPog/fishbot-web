@@ -3203,6 +3203,11 @@ body:has(#aquarium.active) #setup-notice { display: none; }
 
 .aq-fish-aquarium .aq-fish-facts { min-height: 4.2rem; }
 
+.aq-fact.is-disabled {
+    opacity: 0.45;
+    filter: grayscale(0.8);
+}
+
 .aq-fact {
     flex: 0 1 auto;
     max-width: 100%;

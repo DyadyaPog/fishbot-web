@@ -553,7 +553,11 @@ export function createAquariumTab(app) {
         if (fish.fishType) {
             const typeKey = String(fish.fishType).toLowerCase();
             const effect = FISH_TYPE_EFFECTS[typeKey];
-            facts.push(`<span class="aq-fact" title="Как рыба ведёт себя в аквариуме и что даёт аквариуму">🌊 ${esc(FISH_TYPE_LABELS[fish.fishType] || fish.fishType)}${effect ? ` · ${esc(effect.label)}` : ''}</span>`);
+            const ambushInactive = typeKey === 'ambush' && Number(fish.stage) < 3;
+            const title = ambushInactive
+                ? 'Хранитель даёт бонус по видам только на стадии трофей. Сейчас рыба ещё не трофей, поэтому бонус не работает.'
+                : 'Как рыба ведёт себя в аквариуме и что даёт аквариуму';
+            facts.push(`<span class="aq-fact${ambushInactive ? ' is-disabled' : ''}" title="${esc(title)}">🌊 ${esc(FISH_TYPE_LABELS[fish.fishType] || fish.fishType)}${effect ? ` · ${esc(effect.label)}` : ''}${ambushInactive ? ' (не активен)' : ''}</span>`);
         }
         if (source === 'aquarium') {
             /* Жемчуг этой рыбы в час: база, свет, хранители и сытость. */
