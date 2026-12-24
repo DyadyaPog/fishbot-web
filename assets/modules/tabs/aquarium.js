@@ -744,10 +744,10 @@ export function createAquariumTab(app) {
         const satietyDrainTitle = `Сколько процентов сытости уходит за час: ${fishRows.length} рыб`
             + (counts.predator ? `, из них охотников ${counts.predator}` : '')
             + (filterLevel ? `; фильтр −${filterLevel * 8}%` : '');
-        const offlineParts = [];
+        const offlineParts = ['база 4 ч'];
         if (pumpLevel) offlineParts.push(`насос +${pumpLevel} ч`);
-        if (counts.bottom && Math.floor(counts.bottom / TYPE_RULES.bottom.offlinePer) > 0) offlineParts.push(`донные +${Math.floor(counts.bottom / TYPE_RULES.bottom.offlinePer)} ч (по 1 за 3)`);
-        if (counts.drift && Math.floor(counts.drift / TYPE_RULES.drift.offlinePer) > 0) offlineParts.push(`глубинные +${Math.floor(counts.drift / TYPE_RULES.drift.offlinePer)} ч (по 1 за 2)`);
+        if (counts.bottom > 0) offlineParts.push(`донные ${counts.bottom} → +${Math.floor(counts.bottom / TYPE_RULES.bottom.offlinePer)} ч (по 1 за 3)`);
+        if (counts.drift > 0) offlineParts.push(`глубинные ${counts.drift} → +${Math.floor(counts.drift / TYPE_RULES.drift.offlinePer)} ч (по 1 за 2)`);
         const signed = (value) => `${value > 0 ? '+' : ''}${value}%`;
 
         if (status) {
@@ -819,7 +819,7 @@ export function createAquariumTab(app) {
                 </div>
                 <div class="aq-status-pill">
                     <span title="Сколько рыб уже дают жемчуг">👥 Взрослых ${adults}/${fishRows.length}</span>
-                    <span title="Сколько часов оффлайна покрывает аквариум: база, насос, донные и глубинные рыбы\n${offlineParts.length ? offlineParts.join(' · ') : 'база 4 ч'}">🌙 Оффлайн ${offlineHours} ч</span>
+                    <span title="Сколько часов оффлайна покрывает аквариум: база, насос, донные и глубинные рыбы\n${offlineParts.join(' · ')}">🌙 Оффлайн ${offlineHours} ч</span>
                     <button type="button" class="aq-refresh-btn" data-action="refresh-all" title="Обновить данные">↻</button>
                 </div>
                 <div class="aq-tab-panel" data-aq-tab-panel="upgrades" ${aquariumTab === 'upgrades' ? '' : 'hidden'}>
@@ -873,7 +873,7 @@ export function createAquariumTab(app) {
                             <tr class="aq-bonus-section"><td colspan="3">Бонусы (умножаются, а не складываются)</td></tr>
                             <tr><td>Бонус жемчуга</td><td>+${pearlsPct}%</td><td>${pearlParts.length ? pearlParts.join(', ') : 'база'}</td></tr>
                             <tr><td>Сытость/ч</td><td>−${satietyDrain.toFixed(1)}%</td><td>${satietyParts.length ? satietyParts.join(', ') : 'база'}</td></tr>
-                            <tr><td>Оффлайн</td><td>${offlineHours} ч</td><td>${offlineParts.length ? offlineParts.join(', ') : 'база 4 ч'}</td></tr>
+                            <tr><td>Оффлайн</td><td>${offlineHours} ч</td><td>${offlineParts.join(', ')}</td></tr>
                             <tr><td>Виды для хранителей</td><td>${stats.species}</td><td>лимит 20 на хранителя</td></tr>
                             <tr><td>Хранители-трофеи</td><td>${stats.ambushTrophyCount || 0}</td><td>множитель ×${stats.ambushMult.toFixed(2)}</td></tr>
                         </tbody>
