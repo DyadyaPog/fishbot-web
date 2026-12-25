@@ -177,6 +177,8 @@
 
     const state = {
         mode: 'background',
+        /* Пауза, пока открыта вкладка «Бездна»: цикл Phaser спит. */
+        paused: false,
         rows: [],
         limit: MAX_FISH,
         highlightId: null,
@@ -379,6 +381,12 @@
             resizeGameToHost();
             applyModeToScene();
         },
+        setPaused(paused) {
+            state.paused = Boolean(paused);
+            if (!game || !game.loop) return;
+            if (state.paused || document.visibilityState === 'hidden') game.loop.sleep();
+            else game.loop.wake();
+        },
         highlight(id) {
             state.highlightId = id == null ? null : String(id);
             if (scene) scene.setListHighlight(state.highlightId);
@@ -498,9 +506,10 @@
 
             document.addEventListener('visibilitychange', () => {
                 if (!game) return;
-                if (document.visibilityState === 'hidden') game.loop.sleep();
+                if (document.visibilityState === 'hidden' || state.paused) game.loop.sleep();
                 else game.loop.wake();
             });
+            if (state.paused) game.loop.sleep();
         }
 
         setMode(mode) {

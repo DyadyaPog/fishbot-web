@@ -330,6 +330,7 @@ const TITLES = {
     collection: 'Коллекция рыб',
     treasures: 'Коллекция сокровищ',
     aquarium: 'Аквариум',
+    abyss: 'Бездна',
     shop: 'Магазин',
     loadout: 'Экипировка',
     feedback: 'Отзыв',
@@ -726,7 +727,9 @@ function showTab(name) {
     if (name === 'profile') scheduleCatchesMinHeight();
     if (window.Aquarium) {
         window.Aquarium.setMode(name === 'aquarium' ? 'stage' : 'background');
+        window.Aquarium.setPaused(name === 'abyss');
     }
+    if (window.Abyss) window.Abyss.setActive(name === 'abyss');
 
     document.querySelectorAll('.nav-links button').forEach((button) => button.classList.remove('active'));
     const navButton = el(`btn-${name}`);
@@ -758,9 +761,11 @@ function renderAuthOnly() {
     el('btn-profile').classList.add('active');
     el('page-title').textContent = 'Кабинет';
     renderAnnouncements();
+    if (window.Abyss) window.Abyss.setActive(false);
     if (window.Aquarium) {
         window.Aquarium.setFish([]);
         window.Aquarium.setMode('background');
+        window.Aquarium.setPaused(false);
     }
     renderAquarium();
 }

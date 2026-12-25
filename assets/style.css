@@ -3867,3 +3867,63 @@ body:has(#aquarium.active) #setup-notice { display: none; }
     padding: 0.425rem 0.5rem;
     gap: 0.225rem;
 }
+
+/* ===== Бездна: процедурная сцена погружения на весь экран ===== */
+
+#abyss-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 1;
+    display: none;
+    pointer-events: none;
+}
+
+body:has(#abyss.active) #abyss-canvas { display: block; }
+body:has(#abyss.active) #aquarium-canvas { display: none; }
+
+body:has(#abyss.active) .main-header { display: none; }
+body:has(#abyss.active) #shop-alert,
+body:has(#abyss.active) #announcements,
+body:has(#abyss.active) #setup-notice { display: none; }
+
+body:has(#abyss.active) .content {
+    padding: 0;
+    height: 100vh;
+    overflow: hidden;
+}
+
+#abyss.active {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: flex-end;
+    height: 100vh;
+    padding: 2.5rem 3rem;
+    pointer-events: none;
+}
+
+.abyss-signature {
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    color: rgba(186, 230, 253, 0.35);
+}
+
+@media (max-width: 760px) {
+    #abyss.active { padding: 1.2rem 1.1rem; }
+}
+
+/* Меню при открытой Бездне: видно, но не отвлекает. */
+.sidebar { transition: opacity 0.4s ease, filter 0.4s ease; }
+body:has(#abyss.active) .sidebar {
+    opacity: 0.35;
+    filter: saturate(0.6);
+}
+body:has(#abyss.active) .sidebar:hover,
+body:has(#abyss.active) .sidebar:focus-within {
+    opacity: 0.9;
+    filter: none;
+}

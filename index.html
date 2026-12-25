@@ -12,11 +12,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=optional" as="style">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=optional" rel="stylesheet">
-    <link rel="stylesheet" href="assets/style.css?v=65">
+    <link rel="stylesheet" href="assets/style.css?v=67">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%F0%9F%8E%A3%3C/text%3E%3C/svg%3E">
 </head>
 <body class="auth-pending">
     <canvas id="aquarium-canvas" aria-hidden="true"></canvas>
+    <canvas id="abyss-canvas" aria-hidden="true"></canvas>
     <div class="bg-glow glow-1"></div>
     <div class="bg-glow glow-2"></div>
     <div class="bg-glow glow-3"></div>
@@ -35,6 +36,7 @@
             <li><button data-tab="collection" id="btn-collection"><span class="nav-icon">🐟</span><span>Коллекция рыб</span></button></li>
             <li><button data-tab="treasures" id="btn-treasures"><span class="nav-icon">🪎</span><span>Коллекция сокровищ</span></button></li>
             <li><button data-tab="aquarium" id="btn-aquarium"><span class="nav-icon">🪸</span><span>Аквариум</span></button></li>
+            <li><button data-tab="abyss" id="btn-abyss"><span class="nav-icon">🌊</span><span>Бездна</span></button></li>
             <li><button data-tab="shop" id="btn-shop"><span class="nav-icon">🛒</span><span>Магазин</span><span class="nav-badge" id="shop-badge" hidden>открыт</span></button></li>
             <li><button data-tab="loadout" id="btn-loadout"><span class="nav-icon">⚙️</span><span>Экипировка</span></button></li>
             <li id="nav-feedback" hidden><button data-tab="feedback" id="btn-feedback"><span class="nav-icon">✉️</span><span>Отзыв</span></button></li>
@@ -269,6 +271,11 @@
             </div>
         </section>
 
+        <!-- БЕЗДНА: процедурная сцена погружения (HUD рисует сама сцена) -->
+        <section id="abyss" class="tab-content">
+            <div class="abyss-signature">Демо-сцена · Phaser</div>
+        </section>
+
         <!-- МАГАЗИН -->
         <section id="shop" class="tab-content">
             <div class="filters-row">
@@ -349,10 +356,11 @@
     <!-- Версия supabase-js зафиксирована. При её обновлении пересчитайте integrity. -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
     <script src="assets/vendor/phaser.min.js?v=1"></script>
-    <script src="assets/aquarium/main.js?v=35"></script>
+    <script src="assets/aquarium/main.js?v=36"></script>
+    <script src="assets/abyss/main.js?v=3"></script>
     <script src="assets/contract.js"></script>
     <script src="config.js"></script>
     <script src="assets/version.js"></script>
-    <script type="module" src="assets/app.js?v=87"></script>
+    <script type="module" src="assets/app.js?v=88"></script>
 </body>
 </html>
