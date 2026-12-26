@@ -356,9 +356,26 @@
         resizeGameToHost();
     }
 
+    let enabled = true;
     const api = {
         available: Boolean(window.Phaser),
+        setEnabled(value) {
+            enabled = Boolean(value);
+            if (!enabled) {
+                state.paused = true;
+                if (game && game.loop) game.loop.sleep();
+                if (canvas) canvas.style.display = 'none';
+            } else {
+                if (canvas) canvas.style.display = '';
+                state.paused = false;
+                ensureGame();
+                if (game && game.loop) {
+                    try { game.loop.wake(); } catch (e) { console.warn('wake err', e); }
+                }
+            }
+        },
         setFish(rows, limit) {
+            if (!enabled) return;
             const value = Number(limit);
             state.limit = Number.isFinite(value) && value > 0
                 ? Math.min(MAX_FISH, Math.floor(value))

@@ -643,6 +643,22 @@ td { padding: 1rem 1.25rem; border-bottom: 1px solid var(--glass-border); font-s
 
 /* Settings Tab */
 .settings-container { max-width: 800px; margin: 0 auto; }
+.settings-panel { max-width: 640px; padding: 20px 24px; }
+
+.nav-links button.disabled { opacity: 0.4; cursor: not-allowed; pointer-events: auto; }
+.nav-links button.disabled:hover { background: transparent; }
+.settings-group { padding: 8px 0; }
+.settings-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.settings-item:last-child { border-bottom: none; }
+.settings-item-text { flex: 1; }
+.settings-item-title { font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+.settings-item-desc { font-size: 13px; opacity: 0.65; line-height: 1.4; }
+.switch { position: relative; display: inline-block; width: 44px; height: 24px; flex-shrink: 0; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch-slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,0.15); border-radius: 24px; transition: background 0.2s; }
+.switch-slider::before { content: ''; position: absolute; height: 18px; width: 18px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: transform 0.2s; }
+.switch input:checked + .switch-slider { background: #4a9eff; }
+.switch input:checked + .switch-slider::before { transform: translateX(20px); }
 .settings-header { text-align: center; margin-bottom: 3rem; }
 .section-subtitle { color: var(--text-muted); }
 
@@ -3880,7 +3896,8 @@ body:has(#aquarium.active) #setup-notice { display: none; }
     pointer-events: none;
 }
 
-body:has(#abyss.active) #abyss-canvas { display: block; }
+body:has(#abyss.active) #abyss-canvas { display: block; pointer-events: auto; cursor: default; }
+#abyss-canvas:focus { outline: none; }
 body:has(#abyss.active) #aquarium-canvas { display: none; }
 
 body:has(#abyss.active) .main-header { display: none; }
@@ -3892,6 +3909,9 @@ body:has(#abyss.active) .content {
     padding: 0;
     height: 100vh;
     overflow: hidden;
+    /* .content лежит выше canvas (z-index: 2), поэтому без этого клики
+       не доходили бы до сцены — например, до кнопки mute и ползунка громкости. */
+    pointer-events: none;
 }
 
 #abyss.active {
@@ -3906,12 +3926,6 @@ body:has(#abyss.active) .content {
     pointer-events: none;
 }
 
-.abyss-signature {
-    font-size: 0.72rem;
-    letter-spacing: 0.04em;
-    color: rgba(186, 230, 253, 0.35);
-}
-
 @media (max-width: 760px) {
     #abyss.active { padding: 1.2rem 1.1rem; }
 }
@@ -3919,8 +3933,8 @@ body:has(#abyss.active) .content {
 /* Меню при открытой Бездне: видно, но не отвлекает. */
 .sidebar { transition: opacity 0.4s ease, filter 0.4s ease; }
 body:has(#abyss.active) .sidebar {
-    opacity: 0.35;
-    filter: saturate(0.6);
+    opacity: 0;
+    filter: none;
 }
 body:has(#abyss.active) .sidebar:hover,
 body:has(#abyss.active) .sidebar:focus-within {

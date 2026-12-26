@@ -939,7 +939,7 @@ export function createAquariumTab(app) {
         initAquariumImages();
         loadAquariumBg();
 
-        if (window.Aquarium) {
+        if (window.Aquarium && state.scenesEnabled) {
             try {
                 window.Aquarium.setFish(rows || [], limit);
             } catch (error) {

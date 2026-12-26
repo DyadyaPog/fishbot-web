@@ -278,6 +278,7 @@ const DEMO_CHANNELS = [
 
 const state = {
     tab: 'profile',
+    scenesEnabled: true,
     channels: [],
     channelId: null,
     demo: false,
@@ -322,6 +323,7 @@ const state = {
     /* Предел рыб игрока: из my_channel (aquarium_state.limit), в демо — базовый. */
     aquariumLimit: AQUARIUM_LIMIT_DEFAULT
 };
+state.scenesEnabled = loadScenesSetting();
 
 const TITLES = {
     profile: 'Профиль',
@@ -331,6 +333,7 @@ const TITLES = {
     treasures: 'Коллекция сокровищ',
     aquarium: 'Аквариум',
     abyss: 'Бездна',
+    settings: 'Отображение',
     shop: 'Магазин',
     loadout: 'Экипировка',
     feedback: 'Отзыв',
@@ -376,6 +379,17 @@ const DEMO_SHOP = [
 ];
 
 const el = (id) => document.getElementById(id);
+
+function loadScenesSetting() {
+    try {
+        const raw = localStorage.getItem('fb-scenes-enabled');
+        if (raw === null) return true;
+        return raw !== '0' && raw !== 'false';
+    } catch (e) { console.log('[settings] load error', e); return true; }
+}
+function saveScenesSetting(value) {
+    try { localStorage.setItem('fb-scenes-enabled', value ? '1' : '0'); } catch (e) { /* приватный режим */ }
+}
 
 const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -720,16 +734,24 @@ function showTab(name) {
         return;
     }
 
+    if (name === 'abyss' && !state.scenesEnabled) {
+        toast('Сцены отключены в настройках отображения');
+        return;
+    }
+
+    if (name === 'abyss' && state.tab && state.tab !== 'abyss') {
+        window.__abyssPreviousTab = state.tab;
+    }
     state.tab = name;
     document.querySelectorAll('.tab-content').forEach((section) => section.classList.remove('active'));
     const target = el(name);
     if (target) target.classList.add('active');
     if (name === 'profile') scheduleCatchesMinHeight();
-    if (window.Aquarium) {
+    if (window.Aquarium && state.scenesEnabled) {
         window.Aquarium.setMode(name === 'aquarium' ? 'stage' : 'background');
         window.Aquarium.setPaused(name === 'abyss');
     }
-    if (window.Abyss) window.Abyss.setActive(name === 'abyss');
+    if (window.Abyss) window.Abyss.setActive(state.scenesEnabled && name === 'abyss');
 
     document.querySelectorAll('.nav-links button').forEach((button) => button.classList.remove('active'));
     const navButton = el(`btn-${name}`);
@@ -737,6 +759,8 @@ function showTab(name) {
 
     const title = el('page-title');
     if (title) title.textContent = TITLES[name] || 'Кабинет';
+
+    if (name === 'settings') initSettingsUI();
 
     if (name === 'aquarium') {
         const content = document.querySelector('.content');
@@ -754,6 +778,32 @@ function showTab(name) {
     }
 }
 
+async function initSettingsUI() {
+    const toggle = el('toggle-scenes');
+    if (!toggle) return;
+    toggle.checked = state.scenesEnabled;
+    toggle.onchange = async () => {
+        state.scenesEnabled = toggle.checked;
+        saveScenesSetting(state.scenesEnabled);
+        if (!state.scenesEnabled) {
+            if (window.Aquarium && window.Aquarium.setEnabled) window.Aquarium.setEnabled(false);
+            if (window.Abyss && window.Abyss.setEnabled) window.Abyss.setEnabled(false);
+            const btnAbyss = el('btn-abyss');
+            if (btnAbyss) { btnAbyss.disabled = true; btnAbyss.classList.add('disabled'); btnAbyss.title = 'Включите сцены Phaser в настройках'; }
+        } else {
+            if (window.Aquarium && window.Aquarium.setEnabled) window.Aquarium.setEnabled(true);
+            if (window.Abyss && window.Abyss.setEnabled) window.Abyss.setEnabled(true);
+            const btnAbyss = el('btn-abyss');
+            if (btnAbyss) { btnAbyss.disabled = false; btnAbyss.classList.remove('disabled'); btnAbyss.title = ''; }
+            /* Восстанавливаем рыб после включения сцен. */
+            try { renderAquarium(); } catch (e) { /* ignore */ }
+        }
+        toast(state.scenesEnabled ? 'Сцены включены' : 'Сцены отключены');
+    };
+    const btnAbyss = el('btn-abyss');
+    if (btnAbyss) btnAbyss.disabled = !state.scenesEnabled;
+}
+
 function renderAuthOnly() {
     document.querySelectorAll('.tab-content').forEach((section) => section.classList.remove('active'));
     el('guest').classList.add('active');
@@ -762,12 +812,12 @@ function renderAuthOnly() {
     el('page-title').textContent = 'Кабинет';
     renderAnnouncements();
     if (window.Abyss) window.Abyss.setActive(false);
-    if (window.Aquarium) {
+    if (window.Aquarium && state.scenesEnabled) {
         window.Aquarium.setFish([]);
         window.Aquarium.setMode('background');
         window.Aquarium.setPaused(false);
+        renderAquarium();
     }
-    renderAquarium();
 }
 
 /* Список каналов появляется только когда есть данные: страница ничего не знает
@@ -1544,6 +1594,12 @@ document.addEventListener('visibilitychange', () => {
         document.fonts.ready.then(scheduleCatchesMinHeight);
     }
 
+    if (!state.scenesEnabled) {
+        const btnAbyss = el('btn-abyss');
+        if (btnAbyss) { btnAbyss.disabled = true; btnAbyss.classList.add('disabled'); btnAbyss.title = 'Включите сцены Phaser в настройках'; }
+        if (window.Aquarium && window.Aquarium.setEnabled) window.Aquarium.setEnabled(false);
+        if (window.Abyss && window.Abyss.setEnabled) window.Abyss.setEnabled(false);
+    }
     if (!SUPABASE_READY) el('setup-notice').hidden = false;
 }
 
