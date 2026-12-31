@@ -1,0 +1,1 @@
+window.FISHBOT_CONFIG={appVersion:"0.7.0",supabaseUrl:"https://early-river-7421.a.tuna.free",supabaseAnonKey:"sb_publishable_P5UieKMgIeX0xjOR5tO6RU_KKLiG8l8",twitchAuthProvider:"custom:twitch",twitchBadgeUrl:"https://early-river-7421.a.tuna.free/functions/v1/twitch-badge",botLogin:"DyadyaPogFishbot",schemaVersion:29,imagesVersion:10};

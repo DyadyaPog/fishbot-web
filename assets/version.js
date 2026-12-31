@@ -1,0 +1,1 @@
+!function(){for(var e=window.FISHBOT_CONFIG||{},t=e.appVersion||"1.0.0",a="player cabinet · "+(e.appStage||"beta")+" · v"+t,n=document.querySelectorAll("[data-app-version]"),o=0;o<n.length;o+=1)n[o].textContent=a}();
